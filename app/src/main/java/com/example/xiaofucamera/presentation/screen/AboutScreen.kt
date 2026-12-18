@@ -59,6 +59,13 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(top = 12.dp)
             )
+            // 块1（R1 补）：照片目录隔离说明（新包 DCIM/JonyMap，旧版 DCIM/JONY外业相机，v1 不迁移）
+            Text(
+                stringResource(R.string.about_photo_dir_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 16.dp)
+            )
         }
     }
 }

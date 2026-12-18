@@ -127,6 +127,7 @@
     <string name="settings_about_desc">应用版本和开发说明</string>
     <!-- 版本号由 BuildConfig.VERSION_NAME 注入（版本 0.1 是硬编码残留，已修正） -->
     <string name="about_version">版本 %1$s</string>
+    <string name="about_photo_dir_note">照片目录说明：JonyMap 的照片保存在 DCIM/JonyMap，与旧版「JONY外业相机」的 DCIM/JONY外业相机 目录相互隔离；v1 不迁移旧照片，旧照片请用旧版相机查看。</string>
     <string name="settings_privacy">隐私政策</string>
     <string name="settings_privacy_desc">个人信息保护协议</string>
     <string name="settings_agreement">用户协议</string>

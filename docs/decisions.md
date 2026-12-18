@@ -27,3 +27,9 @@
 - **质量门**：单测 199 文件 / **1980** 例 / 0 失败 / 0 错误 / 2 skipped（基线 +26）；`assembleRelease` 成功；`zipalign -f -p 4` + `apksigner` 签名（cert SHA-256 `2eec4ccb…8efb6`）；APK `D:/work/tem/JonyMap/d001/JonyMap-1.0.0-block1.apk` 16,014,900 B sha256 `b4fe1d01a72db3ab113ebf4383da19e91adcf7fc9879e147421650d733dbc9b2`；`aapt2` 确认 `com.jony.map` / 1.0.0(1) / label `JonyMap`；dex 抽查 9 新类全命中、`DCIM/JonyMap` 命中、旧 `DCIM/JONY外业相机` 0 残留、占位文案命中。
 - **证据**：`D:/work/tem/JonyMap/d001/`（`block1_test.log`/`block1_gate.log`/`block1_assemble.log`/`dex_check.txt`/`unit_test_summary.txt`/`执行单_块1.md`）。
 - **LOCAL=REMOTE**：新库无 GitHub 远端（`git@github.com:jony0002/jony-map.git` → Repository not found）→ 本批仅 LOCAL，待建库后补推。
+
+### 2.1 2026-12-18 21:27 块1 复核补丁（R1 补）
+- **地图首屏系统返回键**：原实现（无 BackHandler，MapView 为栈底）按系统返回 = 直接 finish 退出；改为**双击退出确认**（首次 Toast「再按一次退出 JonyMap」，2 秒内再按才 `finish()`），仅在 MapView 为栈底时拦截，其它页面/栈中返回仍走系统默认回退。规则 `core/MapExitRules`（`DOUBLE_BACK_WINDOW_MS=2000`、`shouldExit`），单测 5 例。
+- **关于页**：新增照片目录隔离说明（`about_photo_dir_note`：DCIM/JonyMap 与旧版 DCIM/JONY外业相机 隔离、v1 不迁移旧照片）。
+- **复核数字**：单测 200 文件 / 1985 例 / 0 失败 / 0 错误 / 2 skipped；APK 16,031,284 B sha256 `1838e5ae8fb1f0045265e96628d97b7abf5fd4749ab80fa9355d746aa48bd9cb`（重签，cert 同）；dex 抽查新增 `MapExitRules` / `再按一次退出 JonyMap` 命中。
+- **阻塞**：GitHub `jony0002/jony-map` 尚未创建（Repository not found，remote 已加、push 待建库）；真机 `adb devices` 无设备 → 真机验收待连机。

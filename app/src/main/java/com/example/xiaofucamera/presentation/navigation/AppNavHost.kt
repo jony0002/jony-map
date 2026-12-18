@@ -212,6 +212,26 @@ fun AppNavHost(
     // 抽屉打开时，返回键只关闭抽屉，不退出应用
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
 
+    // 块1（R1 补）：地图首屏（栈底）系统返回键 = 双击退出确认，不误退。
+    // 只在 MapView 是栈底（previousBackStackEntry == null）时拦截；其它页面/栈中返回仍走系统默认回退。
+    val mapBackEntry by navController.currentBackStackEntryAsState()
+    val mapAtRoot = mapBackEntry?.destination?.route == NavRoutes.MapView.route &&
+        navController.previousBackStackEntry == null
+    var lastMapBackAt by remember { mutableStateOf(0L) }
+    BackHandler(enabled = mapAtRoot) {
+        val now = System.currentTimeMillis()
+        if (com.example.xiaofucamera.core.MapExitRules.shouldExit(lastMapBackAt, now)) {
+            (context as? Activity)?.finish()
+        } else {
+            lastMapBackAt = now
+            Toast.makeText(
+                context,
+                com.example.xiaofucamera.core.MapExitRules.EXIT_HINT,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     // ---- v0.2.3 r35：状态栏图标集中决策（全应用唯一设值点）----
     // 原实现是「各页面进页设值 + 离页还原 previous」，在 Compose 导航下必然竞争：
     // 切页时新页先组合、旧页后 dispose，旧页保存的 previous 会把新页刚设的值踩回，
@@ -693,7 +713,11 @@ fun AppNavHost(
                 layers = mapLayers,
                 baseLayer = settings.mapBaseLayer,
                 tiandituApiKey = settings.tiandituApiKey,
-                onBack = navController::popBackStack,
+                onBack = {
+                    if (!navController.popBackStack()) {
+                        (context as? Activity)?.finish()
+                    }
+                },
                 onLayersChanged = appViewModel::updateMapLayers,
                 // r54：移除图层走 ViewModel（配置 + 归档目录一起收，目录只在空时删）
                 onLayerRemove = appViewModel::removeMapLayer,
