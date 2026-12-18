@@ -1,0 +1,725 @@
+{
+ "rows": 186239,
+ "samples": [
+  {
+   "_index": 0,
+   "OBJECTID": 1,
+   "BSM": "421224211000033166",
+   "TBBH": "151",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 1,
+   "OBJECTID": 2,
+   "BSM": "421224211000033624",
+   "TBBH": "160",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 2,
+   "OBJECTID": 3,
+   "BSM": "421224211000033624",
+   "TBBH": "160",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 3,
+   "OBJECTID": 4,
+   "BSM": "421224211000033699",
+   "TBBH": "40",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 4,
+   "OBJECTID": 5,
+   "BSM": "421224211000033716",
+   "TBBH": "201",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 5,
+   "OBJECTID": 6,
+   "BSM": "421224211000033760",
+   "TBBH": "1",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 6,
+   "OBJECTID": 7,
+   "BSM": "421224211000037898",
+   "TBBH": "3",
+   "DLBM": "0302",
+   "DLMC": "竹林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 7,
+   "OBJECTID": 8,
+   "BSM": "421224211000084127",
+   "TBBH": "250",
+   "DLBM": "0201",
+   "DLMC": "果园",
+   "BEIZHU": "底图更新"
+  },
+  {
+   "_index": 8,
+   "OBJECTID": 9,
+   "BSM": "421224211000085711",
+   "TBBH": "263",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 9,
+   "OBJECTID": 10,
+   "BSM": "421224211000085715",
+   "TBBH": "267",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 10,
+   "OBJECTID": 11,
+   "BSM": "421224211000085715",
+   "TBBH": "267",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 11,
+   "OBJECTID": 12,
+   "BSM": "421224211000085716",
+   "TBBH": "268",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 12,
+   "OBJECTID": 13,
+   "BSM": "421224211000085717",
+   "TBBH": "269",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 13,
+   "OBJECTID": 14,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 14,
+   "OBJECTID": 15,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 15,
+   "OBJECTID": 16,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 16,
+   "OBJECTID": 17,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 17,
+   "OBJECTID": 18,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 18,
+   "OBJECTID": 19,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 19,
+   "OBJECTID": 20,
+   "BSM": "421224211000109145",
+   "TBBH": "310",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 20,
+   "OBJECTID": 21,
+   "BSM": "421224211000109149",
+   "TBBH": "314",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 21,
+   "OBJECTID": 22,
+   "BSM": "421224211000109155",
+   "TBBH": "320",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 22,
+   "OBJECTID": 23,
+   "BSM": "421224211000111855",
+   "TBBH": "325",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 23,
+   "OBJECTID": 24,
+   "BSM": "421224211000111855",
+   "TBBH": "325",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 24,
+   "OBJECTID": 25,
+   "BSM": "421224211000111855",
+   "TBBH": "325",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 25,
+   "OBJECTID": 26,
+   "BSM": "421224211000111856",
+   "TBBH": "326",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 26,
+   "OBJECTID": 27,
+   "BSM": "421224211000111856",
+   "TBBH": "326",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 27,
+   "OBJECTID": 28,
+   "BSM": "421224211000111856",
+   "TBBH": "326",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 28,
+   "OBJECTID": 29,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 29,
+   "OBJECTID": 30,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 30,
+   "OBJECTID": 31,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 31,
+   "OBJECTID": 32,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": "底图更新"
+  },
+  {
+   "_index": 32,
+   "OBJECTID": 33,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 33,
+   "OBJECTID": 34,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 34,
+   "OBJECTID": 35,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 35,
+   "OBJECTID": 36,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 36,
+   "OBJECTID": 37,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 37,
+   "OBJECTID": 38,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 38,
+   "OBJECTID": 39,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 39,
+   "OBJECTID": 40,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 40,
+   "OBJECTID": 41,
+   "BSM": "421224211000113920",
+   "TBBH": "329",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 41,
+   "OBJECTID": 42,
+   "BSM": "421224211000113920",
+   "TBBH": "329",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 42,
+   "OBJECTID": 43,
+   "BSM": "421224211000113926",
+   "TBBH": "335",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": "底图更新"
+  },
+  {
+   "_index": 43,
+   "OBJECTID": 44,
+   "BSM": "421224211000111857",
+   "TBBH": "327",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 44,
+   "OBJECTID": 45,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 45,
+   "OBJECTID": 46,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 46,
+   "OBJECTID": 47,
+   "BSM": "421224211000111858",
+   "TBBH": "328",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 47,
+   "OBJECTID": 48,
+   "BSM": "421224211000033743",
+   "TBBH": "63",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 48,
+   "OBJECTID": 49,
+   "BSM": "421224211000113923",
+   "TBBH": "332",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": "底图更新"
+  },
+  {
+   "_index": 49,
+   "OBJECTID": 50,
+   "BSM": "421224211000033661",
+   "TBBH": "64",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": "底图更新"
+  },
+  {
+   "_index": 6556,
+   "OBJECTID": 6557,
+   "BSM": "421224211000112926",
+   "TBBH": "870",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 7811,
+   "OBJECTID": 7812,
+   "BSM": "421224211000010709",
+   "TBBH": "358",
+   "DLBM": "0101",
+   "DLMC": "水田",
+   "BEIZHU": null
+  },
+  {
+   "_index": 8331,
+   "OBJECTID": 8332,
+   "BSM": "421224211000030081",
+   "TBBH": "93",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 17090,
+   "OBJECTID": 17091,
+   "BSM": "421224211000115427",
+   "TBBH": "394",
+   "DLBM": "0404",
+   "DLMC": "其他草地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 17167,
+   "OBJECTID": 17168,
+   "BSM": "421224211000115427",
+   "TBBH": "394",
+   "DLBM": "0404",
+   "DLMC": "其他草地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 17195,
+   "OBJECTID": 17196,
+   "BSM": "421224211000112749",
+   "TBBH": "374",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 18677,
+   "OBJECTID": 18678,
+   "BSM": "421224211000115427",
+   "TBBH": "394",
+   "DLBM": "0404",
+   "DLMC": "其他草地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 18678,
+   "OBJECTID": 18679,
+   "BSM": "421224211000115427",
+   "TBBH": "394",
+   "DLBM": "0404",
+   "DLMC": "其他草地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 18679,
+   "OBJECTID": 18680,
+   "BSM": "421224211000115427",
+   "TBBH": "394",
+   "DLBM": "0404",
+   "DLMC": "其他草地",
+   "BEIZHU": "TB:油茶"
+  },
+  {
+   "_index": 22790,
+   "OBJECTID": 22791,
+   "BSM": "421224211000086193",
+   "TBBH": "862",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 24561,
+   "OBJECTID": 24562,
+   "BSM": "421224211000037772",
+   "TBBH": "327",
+   "DLBM": "1004",
+   "DLMC": "城镇村道路用地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 26868,
+   "OBJECTID": 26869,
+   "BSM": "421224211000034220",
+   "TBBH": "38",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 29184,
+   "OBJECTID": 29185,
+   "BSM": "421224211000041176",
+   "TBBH": "208",
+   "DLBM": "0702",
+   "DLMC": "农村宅基地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 36579,
+   "OBJECTID": 36580,
+   "BSM": "421224211000100430",
+   "TBBH": "430",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 57314,
+   "OBJECTID": 57315,
+   "BSM": "421224211000017616",
+   "TBBH": "230",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 58513,
+   "OBJECTID": 58514,
+   "BSM": "421224211000089558",
+   "TBBH": "396",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 60990,
+   "OBJECTID": 60991,
+   "BSM": "421224211000011556",
+   "TBBH": "305",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 64196,
+   "OBJECTID": 64197,
+   "BSM": "421224211000012501",
+   "TBBH": "330",
+   "DLBM": "1101",
+   "DLMC": "河流水面",
+   "BEIZHU": null
+  },
+  {
+   "_index": 72097,
+   "OBJECTID": 72098,
+   "BSM": "421224211000111767",
+   "TBBH": "1205",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 110604,
+   "OBJECTID": 110605,
+   "BSM": "421224211000111945",
+   "TBBH": "765",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 132475,
+   "OBJECTID": 132476,
+   "BSM": "421224211000048558",
+   "TBBH": "25",
+   "DLBM": "0103",
+   "DLMC": "旱地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 142964,
+   "OBJECTID": 142965,
+   "BSM": "421224211000090201",
+   "TBBH": "638",
+   "DLBM": "0702",
+   "DLMC": "农村宅基地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 149779,
+   "OBJECTID": 149780,
+   "BSM": "421224211000113065",
+   "TBBH": "802",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": "TB:优势树种为果树"
+  },
+  {
+   "_index": 150888,
+   "OBJECTID": 150889,
+   "BSM": "421224211000096971",
+   "TBBH": "584",
+   "DLBM": "0102",
+   "DLMC": "水浇地",
+   "BEIZHU": "TB:优势树种为果树"
+  },
+  {
+   "_index": 154693,
+   "OBJECTID": 154694,
+   "BSM": "421224211000113065",
+   "TBBH": "802",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": "TB:优势树种为果树"
+  },
+  {
+   "_index": 154794,
+   "OBJECTID": 154795,
+   "BSM": "421224211000113067",
+   "TBBH": "804",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 155101,
+   "OBJECTID": 155102,
+   "BSM": "421224211000102182",
+   "TBBH": "602",
+   "DLBM": "0307",
+   "DLMC": "其他林地",
+   "BEIZHU": "TB:优势树种为果树"
+  },
+  {
+   "_index": 157815,
+   "OBJECTID": 157816,
+   "BSM": "421224211000112266",
+   "TBBH": "679",
+   "DLBM": "0301",
+   "DLMC": "乔木林地",
+   "BEIZHU": null
+  },
+  {
+   "_index": 167621,
+   "OBJECTID": 167622,
+   "BSM": "421224211000083101",
+   "TBBH": "345",
+   "DLBM": "1101",
+   "DLMC": "河流水面",
+   "BEIZHU": null
+  },
+  {
+   "_index": 177392,
+   "OBJECTID": 177393,
+   "BSM": "421224211000022976",
+   "TBBH": "146",
+   "DLBM": "1202",
+   "DLMC": "设施农用地",
+   "BEIZHU": null
+  }
+ ]
+}

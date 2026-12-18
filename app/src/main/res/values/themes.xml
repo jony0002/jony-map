@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- 与原 APK 保持一致：Material Light 无 ActionBar，由 Compose 接管内容 -->
+    <!-- windowBackground 不能是黑色：否则冷启动会先黑屏/闪桌面再进界面 -->
+    <style name="Theme.JONYCamera" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+</resources>

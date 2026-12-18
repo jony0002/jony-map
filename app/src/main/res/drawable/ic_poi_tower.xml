@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 瞭望塔（自绘）：塔顶观测室 + 斜腿 + 横撑 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M8,2.6 h8 v4 h-8 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M8.6,6.6 L4.6,21 h2.2 L10.4,6.6 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M15.4,6.6 L19.4,21 h-2.2 L13.6,6.6 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M6.2,14.4 h11.6 v1.6 h-11.6 z" />
+</vector>

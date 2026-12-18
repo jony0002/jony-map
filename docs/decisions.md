@@ -1,0 +1,16 @@
+# 决策日志 + 待裁定池（JonyMap）
+
+> **fork 注**：JonyMap 基线 = jony-field-camera 0.8.13(73) / `9653af7`（docs 封板提交），2026-12-18 R58 分叉 / R59 修订；**本仓账本 R 号独立，从 R1 起**；引用旧项目决策写 `旧:Rxx`（旧账本只读副本 `docs/inherited/旧项目_decisions_R1-R59.md`）。
+> 格式：表格 6 列：**编号 | 裁定 | 理由/触发 | 落档/证据 | 不做 | 下一步**。`不做` 记被否掉的选项与原因。
+
+| 编号 | 裁定 | 理由/触发 | 落档/证据 | 不做 | 下一步 |
+|---|---|---|---|---|---|
+| **R1：分叉执行 + 块1 拍板落定——复制 `D:\work\JonyMap`（576 文件 5.0MB）、applicationId=`com.jony.map`、显示名 `JonyMap`、版本 1.0.0(1)、相册目录隔离 `DCIM/JonyMap`、新账本 R1 起；块1 剩余拍板全部落定（待拍-A/UQ-04/07/09/10/B1-6~B1-10）** | **12-18 20:58 用户确认（承旧:R58/R59）**：分叉与块1 修订认可；执行口径 ① 按方案复制到 `D:\work\JonyMap`，首 commit + 封板 tag `v0.8.13-camera-final`（注代码基线 9653af7），新库构建/单测基线通过后再报；② F-10 显示名=`JonyMap`；③ 共享相册 `DCIM/JONY外业相机` 新项目改 `DCIM/JonyMap` 隔离（MediaStore relative_path/LIKE 同步），不宜扩则记已知风险 v1 不改；④ namespace 暂留，块1 不改包名/import；⑤ 旧项目封板后只相机链小修记封板维护记录不用 R 号。**块1 拍板**：待拍-A 标准版保留地图手绘点/线/面 + 普通 GNSS 采点/轨迹（低精度标识），AR 原点采集/AR 虚线归专业版，单点记录制原点沿用但标准版不作主入口；UQ-04 图例进工具 BottomSheet；UQ-07 图层管理沿用现有形态只改底部四项；UQ-09 导入归图层管理底部；UQ-10 工具面板只放图例/设置/关于/授权说明、AR/RTK 不重复放；B1-6 中心=定位居中、回退=空态禁用/有草稿撤销上一步、完成=退出采集态回普通底栏，手绘/轨迹占位提示「块3开放」不落点；B1-7 选层空态提示「暂无可编辑矢量图层，请先新建或导入」+去图层管理；B1-8 新建不选类型/首要素定类型/空层导出禁用，块1 落新建/导出、导入/添加接现有入口或占位、缓存落块2a；B1-10 采集态隐藏定位/图层/拍照/工具常驻只留采集工具栏+退出；B1-9 显示名同 F-10=JonyMap | **落档**：`docs/项目分叉与封板方案.md`（继承，头部 R1 执行注）、`docs/块1_地图首屏与图层加载_纸面方案.md`（继承，头部 R1 拍板注）、本表、`docs/文档索引.md`、`docs/目录注册表.md`；旧仓库 `docs/封板说明.md` + tag `v0.8.13-camera-final` | 不改 core/app 相机链（除相册目录常量）；不改 namespace/包名；不碰编辑内核/图层库缓存/大数据/RTK 编码/ARCore；不跨块 | 新库构建 + 全量单测基线（应 1954/0）→ 报基线 → 落块1 代码（按《块1》§3 最小变更面 + §5 单测清单），走质量门 |
+
+## 1 2026-12-18 分叉执行（R1）
+
+- **复制**：`D:\work\JONY外业相机` → `D:\work\JonyMap`，576 文件 5.0MB（`app/src` 542 文件 4.4MB：main 349 + test 193；`gradle/` 3；`docs/` 继承 20 件）；排除 `.git/.gradle/.kotlin/.idea/build/tem/design/spike-*/.workbuddy`。
+- **参数**：`applicationId = "com.jony.map"`、`namespace` 保持 `com.example.xiaofucamera`、`versionCode = 1` / `versionName = "1.0.0"`、`rootProject.name = "JonyMap"`、`settings.gradle.kts` 仅 `include(":app")`；`app_name` = `JonyMap`。
+- **相册目录隔离**：`SpotPhotoDirectory.ROOT_FOLDER = "JonyMap"`（单一来源；`CameraRepositoryImpl`/`FolderRepositoryImpl`/`GalleryRepositoryImpl`/`PhotoMarkRepository` 均引用它，MediaStore `relative_path` 与 `LIKE` 自动跟随）；同步 3 个测试文件目录字面量（`ArchiveLayerPathTest`/`SpotPhotoDirectoryTest`/`PhotoMarkScannerTest`）。`WatermarkLineBuilderTest` 的 "JONY外业相机" 是水印文案输入，不改；`FieldLogFormat.HEADER_BEGIN` 运行日志头保留不改（分析脚本依赖）。
+- **封板 tag**：旧仓库 `v0.8.13-camera-final` 打在封板文档提交（代码基线 `9653af7`）。
+- **证据**：`D:/work/tem/JonyMap/d001/`（本仓号段起点）。

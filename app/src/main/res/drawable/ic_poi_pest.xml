@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 病虫害（自绘）：虫体 + 足 + 触角 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,6.5 a4.4,5.6 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M6.4,8.6 h2 v1.5 h-2 z M4.6,12.4 h3.6 v1.5 h-3.6 z M6.4,16.2 h2 v1.5 h-2 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M15.6,8.6 h2 v1.5 h-2 z M15.8,12.4 h3.6 v1.5 h-3.6 z M15.6,16.2 h2 v1.5 h-2 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M9.2,2.4 L10.4,3.4 L8.6,6 L7.4,5 Z M14.8,2.4 L13.6,3.4 L15.4,6 L16.6,5 Z" />
+</vector>

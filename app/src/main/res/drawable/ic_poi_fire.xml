@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 防火（自绘）：锯齿火焰 + 内焰镂空（evenOdd），刻意与「取水点」的水滴区分开 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M12,1.8 L15,9 L18.2,7.6 L17,13.6 A5.4,5.4 0 0,1 7,13.6 L5.8,7.6 L9,9 Z M12,11.2 L13.8,14 L13,18.4 L11,18.4 L10.2,14 Z" />
+</vector>

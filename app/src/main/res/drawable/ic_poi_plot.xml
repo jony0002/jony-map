@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 样地（自绘）：方形框 + 中心点，evenOdd 挖空 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M3,3 h18 v18 h-18 z M6,6 h12 v12 h-12 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M10.5,10.5 h3 v3 h-3 z" />
+</vector>

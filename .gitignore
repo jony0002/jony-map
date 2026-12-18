@@ -1,0 +1,61 @@
+######################
+# Gradle / 构建产物
+######################
+.gradle/
+.kotlin/
+build/
+/app/build/
+/app/release/
+/captures/
+.externalNativeBuild/
+.cxx/
+
+# 编译与打包产物
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.hprof
+*.aar
+*.war
+
+######################
+# 本地配置与密钥（绝不可入库）
+######################
+local.properties
+keystore.properties
+secrets.properties
+*.jks
+*.keystore
+*.p12
+
+######################
+# IDE / 编辑器
+######################
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+######################
+# 本项目临时产物（截图、日志、调试图）
+######################
+/.tmp/
+*.log
+
+# design/ 为设计迭代过程产物（92 张对比截图 + 8 个一次性脚本，约 36M），
+# 不纳入版本基线以免仓库膨胀。确需归档时用：git add -f design/
+/design/
+
+######################
+# 智能体工作区（项目记忆，本地数据）
+######################
+# .workbuddy/memory/ 是跨会话的工程记忆（决策、红线、逐日复盘），
+# 属个人工作数据而非源码，不入库。工作区已从 D:/work/XIAOFU相机 迁至本项目根。
+/.workbuddy/

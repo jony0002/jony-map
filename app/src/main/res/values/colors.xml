@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动页 / 窗口背景（与图标底色一致，冷启动时不会出现黑屏） -->
+    <color name="splash_background">#EDF3F9</color>
+    <!-- 自适应图标底色：与图标原图背景 #E4ECF5 完全一致，前景层缩放后不会出现拼缝 -->
+    <color name="ic_launcher_background">#E4ECF5</color>
+    <!-- 启动页文字 / 图标主色 -->
+    <color name="brand_blue">#1B4FA8</color>
+</resources>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!--
+      Android 12(API 31)+ 系统会强制插入一层原生启动画面。
+      这里把它的背景色、图标、图标底色全部对齐到我们自己的引导页，
+      避免「系统启动画面 → Compose 引导页」之间出现黑底或跳动。
+      注意：本文件是 themes.xml 在 v31 的覆盖版本，所有属性需完整保留。
+    -->
+    <style name="Theme.JONYCamera" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+
+        <!-- 系统启动画面与本应用引导页同色同图 -->
+        <item name="android:windowSplashScreenBackground">@color/splash_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenAnimationDuration">300</item>
+    </style>
+
+</resources>

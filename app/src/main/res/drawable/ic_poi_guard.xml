@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 防护点（自绘）：小岗哨 —— 尖顶哨所 + 两侧立柱 + 观察窗 + 底座。
+     替代原来的「道路」（道路是线状地物，挂在"点"符号里不合逻辑，用户 r55b 指正）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 尖顶 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,2.2 L20.4,9.2 H3.6 Z" />
+    <!-- 左柱 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M5.2,10.4 h3.1 v9.4 h-3.1 z" />
+    <!-- 右柱 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M15.7,10.4 h3.1 v9.4 h-3.1 z" />
+    <!-- 观察窗下沿（横梁，与两柱构成窗洞） -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M5.2,14.6 h13.6 v1.9 h-13.6 z" />
+    <!-- 底座 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M4.1,19.8 h15.8 v2.2 h-15.8 z" />
+</vector>

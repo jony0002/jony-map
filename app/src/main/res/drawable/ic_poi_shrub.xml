@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 灌木（自绘）：三丛互不相叠的圆冠 + 地线（相叠会糊成一朵云） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M4.2,10.4 a2.6,2.6 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,8.2 a3.4,3.4 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M19.8,10.4 a2.6,2.6 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M2.5,17 h19 v2 h-19 z" />
+</vector>
