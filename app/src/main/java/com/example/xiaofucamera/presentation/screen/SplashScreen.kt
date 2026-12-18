@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
  * 背景色与窗口背景（@color/splash_background）、
  * Android 12+ 系统启动画面（windowSplashScreenBackground）三者同色，
  * 冷启动全程没有任何黑屏或桌面闪现：
- *   窗口底色(浅蓝) → 系统启动画面(浅蓝+图标) → 本页(浅蓝渐变+图标+文字) → 相机页(黑)
+ *   窗口底色(浅蓝) → 系统启动画面(浅蓝+图标) → 本页(浅蓝渐变+图标+文字) → 地图页(浅色)
+ *   块1（R1）：首屏改为地图页后不再切黑窗底（否则闪黑，S-01 硬验收）。
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
@@ -62,10 +63,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         }
 
         delay(1500L)
-        // 进入相机页前把窗口底色切回黑色：相机页本身是纯黑底，切换瞬间不会闪浅色
-        runCatching {
-            activity?.window?.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt()))
-        }
+        // 块1（R1）：首屏改为地图页（浅色）——不再把窗口底色切黑，Splash → 地图全程不闪黑
         onFinished()
     }
 
@@ -91,7 +89,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             // 图标：透明底，球体直接浮在渐变背景上，不再垫一块白色画布
             Image(
                 painter = painterResource(R.drawable.ic_logo),
-                contentDescription = "JONY外业相机",
+                contentDescription = "JonyMap",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(168.dp)
             )
@@ -101,7 +99,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             // 主标题：品牌蓝 + 超粗 + 放宽字距，与图标的立体蓝色呼应
             // padding 补偿 letterSpacing 在末字符后多出的一格，保证视觉真正居中
             Text(
-                text = "JONY",
+                text = "JonyMap",
                 color = Color(0xFF1550A8),
                 fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -109,17 +107,6 @@ fun SplashScreen(onFinished: () -> Unit) {
                 modifier = Modifier.padding(start = 4.dp)
             )
 
-            Spacer(Modifier.height(8.dp))
-
-            // 副标题：深灰蓝 + 中等字重 + 更宽字距，中文疏朗稳重
-            Text(
-                text = "外业相机",
-                color = Color(0xFF3E4E64),
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 7.sp,
-                modifier = Modifier.padding(start = 7.dp)
-            )
         }
     }
 }

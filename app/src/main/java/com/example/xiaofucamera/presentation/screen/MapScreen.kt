@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
@@ -62,7 +62,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.xiaofucamera.R
 import com.example.xiaofucamera.core.SpotFeatureMapper
 import com.example.xiaofucamera.core.LayerPanelRules
+import com.example.xiaofucamera.core.FeatureGate
+import com.example.xiaofucamera.core.GeoJsonLayerExporter
+import com.example.xiaofucamera.core.LayerManagerBarRules
 import com.example.xiaofucamera.core.MapBottomBarRules
+import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.core.SelectedFeatureResolver
 import com.example.xiaofucamera.core.symbol.SymbolLegend
 import com.example.xiaofucamera.core.geo.RingMetrics
@@ -229,14 +233,16 @@ fun MapScreen(
     onMapLayerRename: (layer: MapLayer, newName: String) -> Unit = { _, _ -> },
     /** 批复三：SHP 图层重命名（清单/偏好/字段记忆一并迁移）。 */
     onVectorLayerRename: (layer: VectorSpotLayer, newName: String) -> Unit = { _, _ -> },
+    /** 块1（R1）：工具面板「设置」复用现有设置页。 */
+    onOpenSettings: () -> Unit = {},
+    /** 块1（R1）：工具面板「关于」复用现有关于页。 */
+    onOpenAbout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     // MapView 的创建与标准配置收在 data 层（MapViewFactory）：缩略图与大地图共用同一套规则，
     // 不再各写一遍 multiTouch / 隐藏缩放按钮 / 初始 17 级 / 初始中心
     val mapView = remember { MapViewFactory.create(context, baseLayer, tiandituApiKey) }
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var photoPoints by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
 
     // 视野框到指定要素（导入 KML/SHP/任务包后调用）
     fun frameTo(features: List<com.example.xiaofucamera.domain.model.MapFeature>) {
@@ -262,6 +268,35 @@ fun MapScreen(
 
     // 图层管理面板 + 矢量导入（KML/KMZ/SHP/ZIP；.spotpack 仅 debug 保留）
     var showLayerPanel by remember { mutableStateOf(false) }
+    // 块1（R1，UQ-04/UQ-10）：工具 BottomSheet（图例 / 设置 / 关于 / 授权说明）
+    var showToolSheet by remember { mutableStateOf(false) }
+    // 块1（R1，B1-6/B1-7）：采集态 —— 选层栏 + 目标层（null = 常态）
+    var showCollectPicker by remember { mutableStateOf(false) }
+    var collectTargetId by remember { mutableStateOf<String?>(null) }
+    val collecting = collectTargetId != null
+    val collectTargetLayer = collectTargetId?.let { id -> layers.firstOrNull { it.id == id } }
+    LaunchedEffect(collectTargetId, layers) {
+        val id = collectTargetId ?: return@LaunchedEffect
+        if (layers.none { it.id == id }) collectTargetId = null
+    }
+    // 块1（R1，B1-8）：导出 GeoJSON —— 先生成文本，SAF 选落点后写入
+    var pendingExportText by remember { mutableStateOf<String?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val text = pendingExportText
+        pendingExportText = null
+        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use {
+                it.write(text.toByteArray(Charsets.UTF_8))
+            } ?: error("无法打开输出流")
+        }.onSuccess {
+            Toast.makeText(context, "已导出 GeoJSON", Toast.LENGTH_SHORT).show()
+        }.onFailure { e ->
+            Toast.makeText(context, "导出失败：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
     // r29：各图层已有照片数（复用 r28 整盘重扫结果，不另建缓存）→ ID 字段锁定依据
     val photoCountsByLayer = remember(photoMarkGroups) {
         photoMarkGroups.associate { it.name to it.totalCount }
@@ -1308,15 +1343,11 @@ fun MapScreen(
     LaunchedEffect(displayMarkItems, viewingPhotoPath) {
         if (displayMarkItems.isEmpty()) {
             mapView.overlays.remove(photoMarkOverlay)
-            photoPoints = emptyList()
             mapView.invalidate()
             return@LaunchedEffect
         }
         photoMarkOverlay.submit(displayMarkItems, viewingPhotoPath)
         if (photoMarkOverlay !in mapView.overlays) mapView.overlays.add(photoMarkOverlay)
-        photoPoints = displayMarkItems
-            .filter { it.latitude != null && it.longitude != null }
-            .map { GeoPoint(it.latitude!!, it.longitude!!) }
         mapView.invalidate()
     }
 
@@ -1783,36 +1814,10 @@ fun MapScreen(
                 )
             }
 
-            // ---- 顶栏悬浮按钮（v0.2.3 顶栏全屏化）----
-            // 返回在左上第一行、图层管理在右上第一行，两者顶边同一水平线（状态栏下方 12dp），
-            // 半透明圆形底衬与左侧工具组 / 右下相机组同风格（白 92% + 深色图标）。
-            // 左侧工具组整体下移一行，避免与返回按钮重叠。
-            FloatingCircleButton(
-                icon = Icons.Default.ArrowBack,
-                contentDescription = "返回",
-                onClick = onBack,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = 12.dp, top = 12.dp)
-            )
-            FloatingCircleButton(
-                icon = Icons.Default.Layers,
-                contentDescription = "图层管理",
-                onClick = {
-                    showLayerPanel = true
-                    // r28 批复②：面板打开 → 整盘重扫（全部图层目录，不做缓存），
-                    // 外业新拍的照片/新加的图层打开即可见
-                    onPhotoMarkRefresh()
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 12.dp, top = 12.dp)
-            )
-
-            // r55c：图例。只收「可见 + 分类模式 + 分类表非空」的图层；一条都没有时
-            // 组件自己返回（单一符号的图层不需要图例）。默认收起，避免常驻压住地块。
+            // ---- 块1（R1，UQ-07/UQ-10）：常驻入口收口为 定位 / 图层管理 / 拍照 / 工具 ----
+            // 返回（左上）/ 照片范围 / 刷新 / 放大 / 缩小已删；图例进工具 BottomSheet。
+            // 采集态（B1-10）隐藏全部常驻按钮，只留采集工具栏（底部）+ 完成退出。
+            // r55c：图例数据源不变（可见 + 分类模式 + 分类表非空），只是展示位置改到工具面板内。
             val legendGroups = remember(layers) {
                 layers
                     .filter { it.isVisible }
@@ -1831,65 +1836,58 @@ fun MapScreen(
                         )
                     }
             }
-            MapLegendOverlay(
-                groups = legendGroups,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    // 与右上图层按钮同一竖列：12 + 40 + 8
-                    .statusBarsPadding()
-                    .padding(end = 12.dp, top = 60.dp),
-            )
+            if (!collecting) {
+                FloatingCircleButton(
+                    icon = Icons.Default.Layers,
+                    contentDescription = "图层管理",
+                    onClick = {
+                        showLayerPanel = true
+                        // r28 批复②：面板打开 → 整盘重扫（全部图层目录，不做缓存），
+                        // 外业新拍的照片/新加的图层打开即可见
+                        onPhotoMarkRefresh()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 12.dp, top = 12.dp)
+                )
 
-            // 左上工具组：定位 / 照片范围 / 刷新（竖排紧凑、无间隔）
-            // top 偏移 = 12(边距) + 40(返回按钮) + 8(间隙)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(start = 12.dp, top = 60.dp)
-                    .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
-                    .padding(4.dp)
-            ) {
-                MapToolButton(Icons.Default.MyLocation, "定位") { locateToMyPosition() }
-                MapToolButton(Icons.Default.CenterFocusStrong, "照片范围") {
-                    when {
-                        photoPoints.size == 1 -> {
-                            mapView.controller.setZoom(17.0)
-                            mapView.controller.animateTo(photoPoints.first())
-                        }
-                        photoPoints.size > 1 -> mapView.zoomToBoundingBox(
-                            BoundingBox.fromGeoPoints(photoPoints).increaseByScale(1.4f),
-                            false
-                        )
-                    }
-                }
-                MapToolButton(Icons.Default.Refresh, "刷新") { refreshTick++ }
-            }
-
-            // 右下工具组：放大 / 缩小 / 快门（快门返回相机页拍照）
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 12.dp, bottom = 72.dp)
-                    .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
-                    .padding(4.dp)
-            ) {
-                MapToolButton(Icons.Default.Add, "放大") { mapView.controller.zoomIn() }
-                MapToolButton(Icons.Default.Remove, "缩小") { mapView.controller.zoomOut() }
-                MapToolButton(
-                    Icons.Default.PhotoCamera,
-                    "拍照",
-                    tint = Color(0xFF1E88E5)
+                // 左上工具组：定位 / 工具（竖排紧凑、无间隔；返回已删，回到状态栏下方 12dp）
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, top = 12.dp)
+                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
+                        .padding(4.dp)
                 ) {
-                    // v0.2.1 第 10 件：跳相机页瞄准确认（原无预览盲拍废弃）。
-                    // 先记视角：返回地图视野保持（r5 同机制）；spotId 经
-                    // pendingSpotCapture 下传，归档目录/契约命名由选图斑接线保证
-                    onRecordFocus(
-                        mapView.mapCenter.latitude,
-                        mapView.mapCenter.longitude,
-                        mapView.zoomLevelDouble
-                    )
-                    onCaptureWithPreview(selectedSpot?.spotId)
+                    MapToolButton(Icons.Default.MyLocation, "定位") { locateToMyPosition() }
+                    MapToolButton(Icons.Default.Build, "工具") { showToolSheet = true }
+                }
+
+                // 右下工具组：普通拍照（放大 / 缩小已删；快门返回相机页拍照）
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 72.dp)
+                        .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
+                        .padding(4.dp)
+                ) {
+                    MapToolButton(
+                        Icons.Default.PhotoCamera,
+                        "拍照",
+                        tint = Color(0xFF1E88E5)
+                    ) {
+                        // v0.2.1 第 10 件：跳相机页瞄准确认（原无预览盲拍废弃）。
+                        // 先记视角：返回地图视野保持（r5 同机制）；spotId 经
+                        // pendingSpotCapture 下传，归档目录/契约命名由选图斑接线保证
+                        onRecordFocus(
+                            mapView.mapCenter.latitude,
+                            mapView.mapCenter.longitude,
+                            mapView.zoomLevelDouble
+                        )
+                        onCaptureWithPreview(selectedSpot?.spotId)
+                    }
                 }
             }
 
@@ -1908,14 +1906,17 @@ fun MapScreen(
             val attrMapLayer = selectedSpot?.let { sel ->
                 layers.firstOrNull { it.name == sel.packName }
             }
-            if (selectedSpot != null) {
+            if (!collecting) {
                 MapBottomBar(
                     actions = MapBottomBarRules.actions(
-                        hasSelectedSpot = true,
+                        hasSelectedSpot = selectedSpot != null,
                         hasAttributeLayer = attrLayer != null ||
                             (attrMapLayer?.features?.isNotEmpty() == true)
                     ),
                     onAction = { actionId ->
+                        if (actionId == MapBottomBarRules.ACTION_COLLECT) {
+                            showCollectPicker = true
+                        }
                         if (actionId == MapBottomBarRules.ACTION_ATTRIBUTE) {
                             val sel = selectedSpot
                             if (sel != null) {
@@ -1948,6 +1949,32 @@ fun MapScreen(
                                     onOpenSpotAttributes(sel.packName, sel.spotId, idx)
                                 }
                             }
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else {
+                // 块1（R1，B1-6/B1-10）：采集态只留采集工具栏 + 退出（完成）
+                CollectToolbar(
+                    targetLayerName = collectTargetLayer?.name,
+                    tools = MapCollectRules.toolbar(hasUndoableDraft = false),
+                    onTool = { toolId ->
+                        when (toolId) {
+                            MapCollectRules.CollectToolId.DRAW ->
+                                Toast.makeText(
+                                    context,
+                                    MapCollectRules.HINT_DRAW_PLACEHOLDER,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            MapCollectRules.CollectToolId.TRACK ->
+                                Toast.makeText(
+                                    context,
+                                    MapCollectRules.HINT_TRACK_PLACEHOLDER,
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            MapCollectRules.CollectToolId.CENTER -> locateToMyPosition()
+                            MapCollectRules.CollectToolId.BACK -> Unit // 块1 无草稿，恒禁用
+                            MapCollectRules.CollectToolId.DONE -> collectTargetId = null
                         }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)
@@ -2004,6 +2031,38 @@ fun MapScreen(
             // v0.2.3 第 1 件：原「属性」按钮已由顶部卡片「更多」弹窗取代
             // （属性页入口保留在照片归档页，地图页不再重复占位）
 
+            // 块1（R1，UQ-04/UQ-10）：工具 BottomSheet（图例 / 设置 / 关于 / 授权说明）
+            if (showToolSheet) {
+                MapToolSheet(
+                    legendGroups = legendGroups,
+                    onDismiss = { showToolSheet = false },
+                    onOpenSettings = onOpenSettings,
+                    onOpenAbout = onOpenAbout,
+                    onShowLicense = {
+                        Toast.makeText(
+                            context,
+                            "标准版：地图 / 拍照 / 采点采集；专业版：AR 叠加与 RTK 接入（授权管理后续开放）",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                )
+            }
+            // 块1（R1，B1-7）：采集选层栏（只列点/线/面 GEOJSON）
+            if (showCollectPicker) {
+                CollectLayerPicker(
+                    layers = layers,
+                    onPick = { layer ->
+                        showCollectPicker = false
+                        collectTargetId = layer.id
+                    },
+                    onDismiss = { showCollectPicker = false },
+                    onGoLayerManager = {
+                        showCollectPicker = false
+                        showLayerPanel = true
+                        onPhotoMarkRefresh()
+                    }
+                )
+            }
             // 图层管理浮层（v0.2.3 第 2 件重构：矢量/影像两组 + 双「+」入口）
             if (showLayerPanel) {
                 LayerManagerPanel(
@@ -2015,6 +2074,31 @@ fun MapScreen(
                     vectorWorkBusy = vectorLayerBusy,
                     annotationOverlayEnabled = annotationOverlayEnabled,
                     onDismiss = { showLayerPanel = false },
+                    // 块1（R1，B1-8）：底部四项——新建 / 导出 / 添加占位（导入走 onVectorImportClick）
+                    onNewLayer = { name ->
+                        onLayersChanged(layers + MapLayer(name = name, type = LayerType.GEOJSON))
+                        Toast.makeText(context, "已新建图层「$name」", Toast.LENGTH_SHORT).show()
+                    },
+                    onExportLayer = { layer ->
+                        val text = runCatching { GeoJsonLayerExporter.export(layer) }
+                            .getOrElse { e ->
+                                Toast.makeText(
+                                    context, e.message ?: "导出失败", Toast.LENGTH_LONG
+                                ).show()
+                                null
+                            }
+                        if (text != null) {
+                            pendingExportText = text
+                            exportLauncher.launch("${layer.name}.geojson")
+                        }
+                    },
+                    onAddFromLibrary = {
+                        Toast.makeText(
+                            context,
+                            LayerManagerBarRules.HINT_ADD_UNAVAILABLE,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
                     onVectorImportClick = {
                         if (vectorLayerBusy) {
                             Toast.makeText(

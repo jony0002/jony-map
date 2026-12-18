@@ -163,6 +163,10 @@ fun LayerManagerPanel(
      * 有照片的图层，只扫单层或跳过未加载层正是 r27 下拉只剩「直接拍照」的根因。
      */
     onPhotoMarkRescan: () -> Unit = { },
+    /** 块1（R1）：底部四项——新建（只输名称）/ 导出（非空 GEOJSON）/ 添加（图层库块2a 前占位）。 */
+    onNewLayer: (String) -> Unit = {},
+    onExportLayer: (MapLayer) -> Unit = {},
+    onAddFromLibrary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val panelBg = MaterialTheme.colorScheme.surface
@@ -230,13 +234,10 @@ fun LayerManagerPanel(
                     .verticalScroll(rememberScrollState())
             ) {
                 // ================= 矢量和影像（单组，内容合并） =================
+                // 块1（R1）：原右上「+」移除——导入归底部「导入」（LayerManagerBar）
                 GroupHeader(
                     title = "矢量和影像",
                     count = total,
-                    onAdd = onVectorImportClick,
-                    addEnabled = !importing && !vectorWorkBusy,
-                    addBusy = importing,
-                    addDescription = "导入矢量图层（SHP / KMZ / ZIP / 任务包）"
                 )
                 orderedSpots.forEach { layer ->
                     val flags = spotFlags[layer.layerName] ?: VectorLayerPrefs.Flags()
@@ -418,7 +419,7 @@ fun LayerManagerPanel(
                 )
 
                 if (total == 0) {
-                    EmptyHint("点右上「+」导入 SHP / KMZ / ZIP / 任务包")
+                    EmptyHint("点下方「导入」导入 SHP / KMZ / ZIP / GeoJSON / 任务包")
                 }
 
                 Spacer(Modifier.size(4.dp))
@@ -476,6 +477,17 @@ fun LayerManagerPanel(
                     }
                 }
             }
+
+            // 块1（R1）：底部四项（新建 / 导入 / 添加 / 导出）
+            LayerManagerBar(
+                layers = layers,
+                importing = importing,
+                vectorWorkBusy = vectorWorkBusy,
+                onNewLayer = onNewLayer,
+                onImport = onVectorImportClick,
+                onAddFromLibrary = onAddFromLibrary,
+                onExport = onExportLayer,
+            )
         }
 
         // 委托属性不能 smart cast，先取本地快照

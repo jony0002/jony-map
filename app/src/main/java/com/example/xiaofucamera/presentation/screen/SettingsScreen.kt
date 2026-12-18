@@ -119,6 +119,8 @@ fun SettingsScreen(
     onPermissionDescription: () -> Unit,
     /** v0.5.0（TestMode，临时脚手架）：外业自检面板入口。测过即撤，别处不引用。 */
     onOpenTestMode: () -> Unit = {},
+    /** 块1（R1）：RTK 接入入口占位（专业版）——标准版点击提示购买专业版，不初始化 RTK 链路。 */
+    onRtkEntryClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showNamingDialog by remember { mutableStateOf(false) }
@@ -257,6 +259,15 @@ fun SettingsScreen(
                     description = stringResource(R.string.settings_ar_overlay_desc),
                     checked = settings.arLayerSettings.enabled,
                     onCheckedChange = onArLayerEnabledChange
+                )
+            }
+            // 块1（R1）：RTK 接入入口占位（专业版）——标准版点击提示购买专业版
+            item {
+                SettingRow(
+                    icon = Icons.Default.VpnKey,
+                    title = "RTK 接入（专业版）",
+                    description = "标准版点击提示购买专业版",
+                    onClick = onRtkEntryClick
                 )
             }
             // ===== V1.5-004 / P0-3（Q5）：AR 分组——屏上三档阈值（现场可调，终值等

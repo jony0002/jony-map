@@ -232,7 +232,8 @@ fun AppNavHost(
         composable(NavRoutes.Splash.route) {
             SplashScreen(
                 onFinished = {
-                    navController.navigate(NavRoutes.Camera.route) {
+                    // 块1（R1）：首屏 = 地图页（栈底 MapView）
+                    navController.navigate(NavRoutes.MapView.route) {
                         popUpTo(NavRoutes.Splash.route) { inclusive = true }
                     }
                 }
@@ -306,6 +307,14 @@ fun AppNavHost(
             LaunchedEffect(Unit) {
                 cameraViewModel.setFlashMode(FlashMode.OFF)
             }
+            // 块1（R1 拍板 UQ-12）：普通拍照进相机默认 AR 关；未授权不初始化 AR 数据流（FeatureGate 占位）
+            LaunchedEffect(Unit) {
+                if (!com.example.xiaofucamera.core.FeatureGate.isProUnlocked() &&
+                    settings.arLayerSettings.enabled
+                ) {
+                    appViewModel.setARLayerSettings(settings.arLayerSettings.copy(enabled = false))
+                }
+            }
 
             // ---- v0.2.1 第 10 件：地图页跳来的图斑拍摄确认 ----
             // 有上下文且拍成 → 短暂停留让反馈可见后自动返回地图（返回后
@@ -352,13 +361,29 @@ fun AppNavHost(
                 onClearSelectedSpot = appViewModel::clearSpotSelection,
                 // AR 叠加总开关：与设置页「AR 实景叠加」写同一份 StateFlow（arLayerSettings.enabled），
                 // 所以两处状态天然一致，不需要任何同步逻辑。
+                // 块1（R1）：AR 入口（相机内开关）——标准版点击提示购买专业版且不初始化；
+                // 已授权时仍需先选图斑（UQ-14）
                 onToggleArOverlay = {
-                    appViewModel.setARLayerSettings(
-                        settings.arLayerSettings.copy(
-                            enabled = com.example.xiaofucamera.core.ar.ArOverlaySwitch
-                                .toggled(settings.arLayerSettings.enabled)
+                    if (!com.example.xiaofucamera.core.FeatureGate.isProUnlocked()) {
+                        Toast.makeText(
+                            context,
+                            com.example.xiaofucamera.core.FeatureGate.PRO_ONLY_HINT,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (selectedSpot == null) {
+                        Toast.makeText(
+                            context,
+                            com.example.xiaofucamera.core.FeatureGate.SELECT_SPOT_FIRST_HINT,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        appViewModel.setARLayerSettings(
+                            settings.arLayerSettings.copy(
+                                enabled = com.example.xiaofucamera.core.ar.ArOverlaySwitch
+                                    .toggled(settings.arLayerSettings.enabled)
+                            )
                         )
-                    )
+                    }
                 },
                 onOpenDrawer = openDrawer,
                 arCalibration = arCalibration,
@@ -440,7 +465,8 @@ fun AppNavHost(
                 },
                 onMap = {
                     appViewModel.loadPhotos()
-                    navController.navigate(NavRoutes.MapView.route)
+                    // 块1：相机页保留返回地图——回到栈里同一个地图页（不叠第二层 MapView）
+                    navController.popBackStack(NavRoutes.MapView.route, false)
                 },
                 onSettings = { navController.navigate(NavRoutes.Settings.route) },
                 onSwitchCamera = cameraViewModel::switchCamera,
@@ -607,7 +633,15 @@ fun AppNavHost(
                     navController.navigate(NavRoutes.PermissionDesc.route)
                 },
                 // v0.5.0（TestMode，临时脚手架）：入口只在这里开一个，别处不出现
-                onOpenTestMode = { navController.navigate(NavRoutes.TestMode.route) }
+                onOpenTestMode = { navController.navigate(NavRoutes.TestMode.route) },
+                // 块1（R1）：RTK 入口占位——标准版点击提示购买专业版，不初始化 RTK 链路（无 XC_Rtk）
+                onRtkEntryClick = {
+                    Toast.makeText(
+                        context,
+                        com.example.xiaofucamera.core.FeatureGate.PRO_ONLY_HINT,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             )
         }
 
@@ -730,7 +764,10 @@ fun AppNavHost(
                 // SHP 重命名的清单与偏好迁移在 ViewModel 里做
                 onMapLayerIdFieldChange = appViewModel::setMapLayerIdField,
                 onMapLayerRename = appViewModel::renameMapLayer,
-                onVectorLayerRename = appViewModel::renameVectorLayer
+                onVectorLayerRename = appViewModel::renameVectorLayer,
+                // 块1：工具面板 设置 / 关于（复用现有页面）
+                onOpenSettings = { navController.navigate(NavRoutes.Settings.route) },
+                onOpenAbout = { navController.navigate(NavRoutes.About.route) }
             )
         }
 

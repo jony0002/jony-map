@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import com.example.xiaofucamera.core.SpotPhotoDirectory
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -240,7 +241,7 @@ fun FolderSelectionDrawer(
 
         // 当前路径
         val pathText = buildString {
-            append("JONY外业相机/")
+            append(SpotPhotoDirectory.ROOT_FOLDER + "/")
             append(selected.filterNotNull().joinToString("/") { it.name })
             if (selected.any { it != null }) append("/")
         }

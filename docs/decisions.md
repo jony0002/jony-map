@@ -14,3 +14,16 @@
 - **相册目录隔离**：`SpotPhotoDirectory.ROOT_FOLDER = "JonyMap"`（单一来源；`CameraRepositoryImpl`/`FolderRepositoryImpl`/`GalleryRepositoryImpl`/`PhotoMarkRepository` 均引用它，MediaStore `relative_path` 与 `LIKE` 自动跟随）；同步 3 个测试文件目录字面量（`ArchiveLayerPathTest`/`SpotPhotoDirectoryTest`/`PhotoMarkScannerTest`）。`WatermarkLineBuilderTest` 的 "JONY外业相机" 是水印文案输入，不改；`FieldLogFormat.HEADER_BEGIN` 运行日志头保留不改（分析脚本依赖）。
 - **封板 tag**：旧仓库 `v0.8.13-camera-final` 打在封板文档提交（代码基线 `9653af7`）。
 - **证据**：`D:/work/tem/JonyMap/d001/`（本仓号段起点）。
+
+## 2 2026-12-18 块1 落码与质量门（R1 执行）
+
+- **基线**：分叉首 commit `dd804a5`；`testDebugUnitTest` 1954/0/2（195 文件）通过后报基线。
+- **块1 范围**：首屏/入口/采集骨架/图层管理底部四项。新增 9 源码 + 5 测试；改 11 文件（`SplashScreen`/`AppNavHost`/`SettingsScreen`/`MapBottomBar`/`LayerManagerPanel`/`MapScreen`/`MapBottomBarRules`/`FolderSelectionDrawer`/`SpotArchiveNaming`/`strings.xml`/`MapBottomBarRulesTest`）。
+  - core：`FeatureGate`（专业版占位，`isProUnlocked()=false`）、`MapCollectRules`、`LayerManagerBarRules`、`MapToolSheetRules`、`GeoJsonLayerExporter`、`MapBottomBarRules`（常驻采集）。
+  - UI：`MapToolSheet`（图例/设置/关于/授权说明）、`CollectLayerPicker`、`CollectToolbar`、`LayerManagerBar`（新建/导入/添加/导出）。
+  - `MapScreen`：删返回/照片范围/刷新/放大/缩小 + TopEnd 图例条；常驻入口=定位/工具/图层/拍照；底栏常驻采集；采集态隐藏常驻只留采集工具栏；新建空 GEOJSON 层 / 导出 SAF（`CreateDocument("application/json")`）/ 添加占位；目标层被删自动退采集态。
+  - 分叉一致性小补：`FolderSelectionDrawer` 路径前缀改用 `SpotPhotoDirectory.ROOT_FOLDER`；`SpotArchiveNaming` 描述、`strings.xml` 的 `folder_root`/权限文案改为 JonyMap。
+  - 未碰：编辑内核、图层库缓存、大数据、RTK 编码、ARCore、namespace/包名、CSV 33 列、AR 记录制/门参数。
+- **质量门**：单测 199 文件 / **1980** 例 / 0 失败 / 0 错误 / 2 skipped（基线 +26）；`assembleRelease` 成功；`zipalign -f -p 4` + `apksigner` 签名（cert SHA-256 `2eec4ccb…8efb6`）；APK `D:/work/tem/JonyMap/d001/JonyMap-1.0.0-block1.apk` 16,014,900 B sha256 `b4fe1d01a72db3ab113ebf4383da19e91adcf7fc9879e147421650d733dbc9b2`；`aapt2` 确认 `com.jony.map` / 1.0.0(1) / label `JonyMap`；dex 抽查 9 新类全命中、`DCIM/JonyMap` 命中、旧 `DCIM/JONY外业相机` 0 残留、占位文案命中。
+- **证据**：`D:/work/tem/JonyMap/d001/`（`block1_test.log`/`block1_gate.log`/`block1_assemble.log`/`dex_check.txt`/`unit_test_summary.txt`/`执行单_块1.md`）。
+- **LOCAL=REMOTE**：新库无 GitHub 远端（`git@github.com:jony0002/jony-map.git` → Repository not found）→ 本批仅 LOCAL，待建库后补推。

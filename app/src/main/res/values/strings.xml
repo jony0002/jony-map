@@ -39,7 +39,7 @@
     <string name="folder_delete_confirm">"确定要删除此文件夹吗？
 文件夹内的所有照片也将被删除。"</string>
     <string name="folder_rename">重命名文件夹</string>
-    <string name="folder_root">JONY外业相机</string>
+    <string name="folder_root">JonyMap</string>
     <string name="folder_unknown">未知文件夹</string>
     <string name="gallery_empty">暂无照片</string>
     <string name="gallery_search_hint">搜索照片或文件夹</string>
@@ -55,11 +55,11 @@
     <string name="gallery_view_by_date">按日期分组</string>
     <string name="gallery_view_by_folder">按文件夹分组</string>
     <string name="gallery_view_grid">网格视图</string>
-    <string name="permission_all_files_desc">"JONY外业相机需要所有文件访问权限才能将照片保存到自定义文件夹。
+    <string name="permission_all_files_desc">"JonyMap 需要所有文件访问权限才能将照片保存到自定义文件夹。
 
 请在接下来的设置页面中开启此权限。"</string>
     <string name="permission_all_files_title">需要文件访问权限</string>
-    <string name="permission_camera_required">需要相机权限才能使用JONY外业相机</string>
+    <string name="permission_camera_required">需要相机权限才能使用 JonyMap</string>
     <string name="permission_go_settings">前往设置</string>
     <string name="permission_grant">授予权限</string>
     <string name="permission_location_required">需要位置权限</string>
