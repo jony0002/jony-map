@@ -38,6 +38,6 @@
 ### 2.2 2026-12-18 21:40 远端建库与 LOCAL=REMOTE
 - 首次建库为 **SHA-256 对象格式**（GitHub 建库页 Hash algorithm 选项）→ 本地/旧相机库均为 SHA-1，push 报 `fatal: the receiving end does not support this repository's hash algorithm`（探测远端 `object-format=sha256`）。
 - 用户删库重建为 **SHA-1**（探测 `object-format=sha1`）；`git push -u origin main` 成功（`main -> main`，tracking 已设）。
-- **LOCAL=REMOTE=`cc15c750c0a5a041a64d2b7eded419d25677c84f`**（`git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 一致）；远端分支仅 `main`，无 tag。
+- **LOCAL=REMOTE=`cc15c750c0a5a041a64d2b7eded419d25677c84f`**（块1 代码头；`git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 一致）；随后仅 docs 同步提交再推一次（不改代码），最终 HEAD 以 `D:/work/tem/JonyMap/d001/remote_check.txt` 为准；远端分支仅 `main`，无 tag。
 - 说明：建库页 Hash algorithm 选 **SHA-1**（默认）；上一条对话里的「选 SHA-256」指的是 SSH 主机指纹，不是对象格式。
 - 证据：`D:/work/tem/JonyMap/d001/remote_check.txt`。
