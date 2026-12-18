@@ -241,7 +241,7 @@ fun FolderSelectionDrawer(
 
         // 当前路径
         val pathText = buildString {
-            append(SpotPhotoDirectory.ROOT_FOLDER + "/")
+            append(SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT + "/")
             append(selected.filterNotNull().joinToString("/") { it.name })
             if (selected.any { it != null }) append("/")
         }

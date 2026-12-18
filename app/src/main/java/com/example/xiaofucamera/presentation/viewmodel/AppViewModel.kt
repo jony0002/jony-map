@@ -3245,10 +3245,8 @@ class AppViewModel @Inject constructor(
 
     /** 归档目录处置：没有文件才删，有任何文件一律保留。返回处置结果供提示使用。 */
     private fun disposeArchiveDir(layerName: String): LayerRemovalRules.Disposition {
-        val dcimRoot = android.os.Environment.getExternalStoragePublicDirectory(
-            android.os.Environment.DIRECTORY_DCIM
-        )
-        val dir = SpotPhotoDirectory.spotPhotoDir(dcimRoot, layerName)
+        val publicRoot = android.os.Environment.getExternalStorageDirectory()
+        val dir = SpotPhotoDirectory.spotPhotoDir(publicRoot, layerName)
         if (!dir.exists()) {
             android.util.Log.i("XC_Map", "移除图层「$layerName」：归档目录不存在")
             return LayerRemovalRules.Disposition.ABSENT

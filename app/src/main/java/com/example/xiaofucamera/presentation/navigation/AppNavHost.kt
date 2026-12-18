@@ -946,11 +946,12 @@ private fun StatusBarAppearance(route: String?, drawerOpen: Boolean) {
 }
 
 /**
- * SAF 目录选择器打开时的初始位置：`DCIM`（ExternalStorageProvider 的 `primary:DCIM`）。
+ * SAF 目录选择器打开时的初始位置：`Documents/JonyMap/photos`
+ * （ExternalStorageProvider 的 `primary:Documents/JonyMap/photos`，块2a-1 照片归项目路径）。
  *
  * r36：EMUI 的 sdcardfs 按「包归属」拦第三方 unlink（真机 errno=13 EACCES），
  * `.hwbk` 归图库所有，只能经用户一次性授权的目录走 DocumentsProvider 删除。
- * 授权树取 DCIM 就够——归档根 `DCIM/JONY外业相机/` 在其下，且用户少点一级。
+ * 授权树取归档根就够——`.hwbk` 与照片同目录。
  */
 private fun hwbkTreeInitialUri(): Uri =
-    Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADCIM")
+    Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FJonyMap%2Fphotos")

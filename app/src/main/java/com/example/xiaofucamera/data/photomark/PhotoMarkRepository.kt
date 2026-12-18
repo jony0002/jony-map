@@ -33,13 +33,11 @@ class PhotoMarkRepository @Inject constructor(
     private val scanMutex = Mutex()
 
     /**
-     * 归档根：`DCIM/{SpotPhotoDirectory.ROOT_FOLDER}`（P2 起全库单一来源）。
+     * 归档根：`Documents/JonyMap/photos`（单源 [SpotPhotoDirectory.photoRoot]）。
      * 每次[refresh]现取——测试与未来可配置目录不留死路径。
      */
-    fun archiveRoot(): File = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-        SpotPhotoDirectory.ROOT_FOLDER
-    )
+    fun archiveRoot(): File =
+        SpotPhotoDirectory.photoRoot(Environment.getExternalStorageDirectory())
 
     /**
      * 增量重扫并返回分组结果（EXIF 只读新文件/变更文件——「全量重扫」仅指

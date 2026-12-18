@@ -26,8 +26,8 @@ import javax.inject.Singleton
  * 相册仓储实现。
  *
  * 还原自 jadx 反编译产物 GalleryRepositoryImpl.java：
- * - API 29+ 走 MediaStore 查询（relative_path LIKE 'DCIM/JONY外业相机/%'），
- *   API 28- 走 DCIM/JONY外业相机 目录递归扫描；
+ * - API 29+ 走 MediaStore 查询（relative_path LIKE 'Documents/JonyMap/photos/%'，单源 SpotPhotoDirectory），
+ *   API 28- 走 Documents/JonyMap/photos 目录递归扫描；
  * - 所有阻塞 IO 均包在 withContext(Dispatchers.IO) 中；
  * - 排序 / 分组 / 搜索为原产物中的公开辅助方法，一并保留。
  */
@@ -39,7 +39,10 @@ class GalleryRepositoryImpl @Inject constructor(
     companion object {
         /** 归档根名唯一来源：[SpotPhotoDirectory.ROOT_FOLDER]（质检 P2 HARD-1：全库一处定义）。 */
         private const val ROOT_FOLDER = SpotPhotoDirectory.ROOT_FOLDER
-        private const val ROOT_RELATIVE_PATH = "DCIM/$ROOT_FOLDER/"
+
+        /** MediaStore 查询前缀：单源 [SpotPhotoDirectory.mediaRelativePathPrefix]。 */
+        private val ROOT_RELATIVE_PATH: String
+            get() = SpotPhotoDirectory.mediaRelativePathPrefix()
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
 
@@ -169,7 +172,7 @@ class GalleryRepositoryImpl @Inject constructor(
         return name
     }
 
-    /** API 29+：通过 MediaStore 查询 DCIM/JONY外业相机 下的全部图片。 */
+    /** API 29+：通过 MediaStore 查询 Documents/JonyMap/photos 下的全部图片（前缀单源）。 */
     private fun loadMediaStorePhotos(): List<Photo> {
         val photos = mutableListOf<Photo>()
         val cursor: Cursor? = context.contentResolver.query(
@@ -208,12 +211,9 @@ class GalleryRepositoryImpl @Inject constructor(
         return photos
     }
 
-    /** API 28-：递归扫描 DCIM/JONY外业相机 目录。 */
+    /** API 28-：递归扫描 Documents/JonyMap/photos 目录（单源 SpotPhotoDirectory）。 */
     private fun loadLegacyPhotos(): List<Photo> {
-        val root = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            ROOT_FOLDER
-        )
+        val root = SpotPhotoDirectory.photoRoot(Environment.getExternalStorageDirectory())
         if (!root.isDirectory) return emptyList()
         val photos = mutableListOf<Photo>()
         scanLegacyPhotos(root, photos)

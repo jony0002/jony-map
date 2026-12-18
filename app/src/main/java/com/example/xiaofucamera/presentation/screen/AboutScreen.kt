@@ -59,7 +59,7 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(top = 12.dp)
             )
-            // 块1（R1 补）：照片目录隔离说明（新包 DCIM/JonyMap，旧版 DCIM/JONY外业相机，v1 不迁移）
+            // 块2a-1（R3 拍板 5）：照片归项目路径 Documents/JonyMap/photos（旧版 DCIM/JONY外业相机，v1 不迁移）
             Text(
                 stringResource(R.string.about_photo_dir_note),
                 style = MaterialTheme.typography.bodyMedium,

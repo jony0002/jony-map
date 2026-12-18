@@ -43,11 +43,9 @@ class HwbkBackupStore @Inject constructor(
         val ok: Boolean get() = failed == 0
     }
 
-    /** 归档根：`DCIM/JONY外业相机`（与照片归档同源，P2 起统一引用 core 常量）。 */
-    fun archiveRoot(): File = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-        SpotPhotoDirectory.ROOT_FOLDER
-    )
+    /** 归档根：`Documents/JonyMap/photos`（与照片归档同源，单源 SpotPhotoDirectory）。 */
+    fun archiveRoot(): File =
+        SpotPhotoDirectory.photoRoot(Environment.getExternalStorageDirectory())
 
     /**
      * 递归枚举全部备份文件（**不设深度上限**，与照片扫描同口径）。

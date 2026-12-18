@@ -95,10 +95,8 @@ fun SpotAttributeScreen(
     var dirScanTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(layerName, spotId, dirScanTick) {
         spotDirPhotos = withContext(Dispatchers.IO) {
-            val dcimRoot = Environment.getExternalStoragePublicDirectory(
-                Environment.DIRECTORY_DCIM
-            )
-            val dir = SpotPhotoDirectory.spotPhotoDir(dcimRoot, "$layerName/$spotId")
+            val publicRoot = Environment.getExternalStorageDirectory()
+            val dir = SpotPhotoDirectory.spotPhotoDir(publicRoot, "$layerName/$spotId")
             SpotPhotoDirectory.listSpotPhotos(dir).map {
                 Photo(
                     uri = android.net.Uri.fromFile(it.file),

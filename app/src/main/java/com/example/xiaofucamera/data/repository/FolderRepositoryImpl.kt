@@ -55,8 +55,6 @@ class FolderRepositoryImpl @Inject constructor(
 ) : FolderRepository {
 
     companion object {
-        /** P2 HARD-1：唯一来源 [SpotPhotoDirectory.ROOT_FOLDER]。 */
-        private const val ROOT_FOLDER = SpotPhotoDirectory.ROOT_FOLDER
         private val FOLDERS_KEY = stringPreferencesKey("folders_json")
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
@@ -299,10 +297,7 @@ class FolderRepositoryImpl @Inject constructor(
 
     private fun getXiaofuRootDir(): File? {
         if (!canAccessStorage()) return null
-        return File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            ROOT_FOLDER
-        )
+        return SpotPhotoDirectory.photoRoot(Environment.getExternalStorageDirectory())
     }
 
     private fun canAccessStorage(): Boolean {

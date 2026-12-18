@@ -79,7 +79,7 @@ import javax.inject.Singleton
  * - `AbstractC1077sb` 为 Continuation 状态机基类、`AbstractC1132tl.o(...)` 为 null 检查，均已删除；
  * - CameraX 部分还原为 ProcessCameraProvider 体系下的 ImageCapture / CameraControl / CameraInfo 调用，
  *   camera 与 imageCapture 由 UI 层 bindToLifecycle 后通过 updateCamera()/updateImageCapture() 注入；
- * - 照片写入：API 29+ 走 MediaStore（relative_path = DCIM/JONY外业相机/...），API 28- 走公共目录文件；
+ * - 照片写入：API 29+ 走 MediaStore（relative_path = Documents/JonyMap/photos/...），API 28- 走公共目录文件；
  * - 写 EXIF 使用 androidx.exifinterface.media.ExifInterface，含拍摄时间 / 设备型号 / 经纬度 / 拍摄方向。
  */
 @Singleton
@@ -90,9 +90,6 @@ class CameraRepositoryImpl @Inject constructor(
     companion object {
         private const val TAG = "XC_Camera"
 
-        /** 来自反编译 CameraRepositoryImplKt.ROOT_FOLDER。 */
-        /** P2 HARD-1：唯一来源 [SpotPhotoDirectory.ROOT_FOLDER]。 */
-        private const val ROOT_FOLDER = SpotPhotoDirectory.ROOT_FOLDER
         private const val MIME_TYPE_JPEG = "image/jpeg"
         private const val ORIGINAL_SUFFIX = "_原图"
         private const val WATERMARK_SUFFIX = "_水印"
@@ -1022,11 +1019,11 @@ class CameraRepositoryImpl @Inject constructor(
             }
         }
 
-    /** API 28-：在 DCIM/JONY外业相机/<子目录> 下创建输出文件。 */
+    /** API 28-：在 {公共存储根}/Documents/JonyMap/photos/<子目录> 下创建输出文件（单源 SpotPhotoDirectory）。 */
     private fun createLegacyOutputFile(safeFolderPath: String, displayName: String): File? {
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            listOf(ROOT_FOLDER, safeFolderPath).filter { it.isNotBlank() }.joinToString(File.separator)
+        val dir = SpotPhotoDirectory.spotPhotoDir(
+            Environment.getExternalStorageDirectory(),
+            safeFolderPath,
         )
         if ((dir.exists() || dir.mkdirs()) && dir.isDirectory) {
             return File(dir, "$displayName.jpg")
@@ -1064,16 +1061,9 @@ class CameraRepositoryImpl @Inject constructor(
     private fun folderName(folderPath: String): String =
         folderPath.substringAfterLast('/', "JonyMap")
 
-    /** MediaStore relative_path。 */
-    private fun mediaRelativePath(folderPath: String): String {
-        val builder = StringBuilder()
-        builder.append(Environment.DIRECTORY_DCIM)
-        builder.append("/").append(ROOT_FOLDER).append("/")
-        if (folderPath.isNotBlank()) {
-            builder.append(folderPath.replace('\\', '/')).append('/')
-        }
-        return builder.toString()
-    }
+    /** MediaStore relative_path（单源 SpotPhotoDirectory：Documents/JonyMap/photos/...）。 */
+    private fun mediaRelativePath(folderPath: String): String =
+        SpotPhotoDirectory.mediaRelativePath(folderPath)
 
     /**
      * 清理归档路径：统一分隔符，滤掉空段与相对段（. / ..），逐段按契约清洗
@@ -1095,9 +1085,9 @@ class CameraRepositoryImpl @Inject constructor(
         val suffixes: List<String> = if (Build.VERSION.SDK_INT >= 29) {
             queryFolderFileNameSuffixes(prefix, mediaRelativePath(folderPath))
         } else {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-                listOf(ROOT_FOLDER, folderPath).filter { it.isNotBlank() }.joinToString(File.separator)
+            val dir = SpotPhotoDirectory.spotPhotoDir(
+                Environment.getExternalStorageDirectory(),
+                folderPath,
             )
             (dir.listFiles() ?: emptyArray())
                 .filter { file ->

@@ -28,8 +28,6 @@ class SpotRepositoryImpl @Inject constructor(
 ) : SpotRepository {
 
     companion object {
-        /** P2 HARD-1：唯一来源 [SpotPhotoDirectory.ROOT_FOLDER]。 */
-        private const val ROOT_FOLDER = SpotPhotoDirectory.ROOT_FOLDER
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
     }
 
@@ -74,9 +72,9 @@ class SpotRepositoryImpl @Inject constructor(
     }
 
     override fun getSpotPhotoCount(packName: String, spotId: String): Int {
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM),
-            listOf(ROOT_FOLDER, packName, spotId).joinToString(File.separator)
+        val dir = SpotPhotoDirectory.spotPhotoDir(
+            Environment.getExternalStorageDirectory(),
+            "$packName/$spotId",
         )
         if (!dir.isDirectory) return 0
         return dir.listFiles()?.count { file ->

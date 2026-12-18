@@ -10,7 +10,7 @@ package com.example.xiaofucamera.domain.model
  * 必须先做双端（手机 + 桌面）联动改造与回收链对拍。
  */
 enum class SpotFolderNaming(val displayName: String, val description: String) {
-    SPOT_ID("图层名/小班号（契约）", "DCIM/JonyMap/{图层名}/{小班号}/，桌面端按小班号归组；小班号经 SpotIdSanitizer 清洗");
+    SPOT_ID("图层名/小班号（契约）", "Documents/JonyMap/photos/{图层名}/{小班号}/，桌面端按小班号归组；小班号经 SpotIdSanitizer 清洗");
 
     companion object {
         fun fromString(value: String): SpotFolderNaming =
