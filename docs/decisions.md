@@ -49,4 +49,4 @@
   - `CameraRepositoryImpl` 日期时间命名前缀 `JONY_` → `JonyMap_`、根目录兜底 `JONY` → `JonyMap`；`PhotoNamingRule.DATE_TIME` 示例与 `strings.xml settings_naming_datetime_desc` 同步 `JonyMap_`；
   - `AndroidManifest` `android:label` 两处均引 `@string/app_name`（=JonyMap）；`Theme.JONYCamera` 为内部 style 名（非显示名），未动；`about_photo_dir_note` 保留旧版名（说明旧目录隔离用）。
 - 复核：单测 200 文件 / **1985** 例 / 0 失败 / 0 错误 / 2 skipped；`assembleRelease` 成功；APK `D:/work/tem/JonyMap/d001/JonyMap-1.0.0-block1.apk` 16,031,284 B sha256 `f9bc4d3ee1d0eb4e242a3d3c235d01a5f18a1edc51a65b72fea86fae67cc0845`；dex 抽查 `JonyMap`/`JonyMap_`/`JonyMap 运行日志` 命中，`JONY外业相机`/`JONY_` 0 残留。
-- 模拟器（ttcj_api30 / Android 11）块1 验收进行中，详见 `执行单_块1.md` §9；发现导出 SAF 文件名被系统追加 `.json`（`<图层名>.geojson.json`），待修。
+- 模拟器（ttcj_api30 / Android 11）块1 验收 15 条已过（Splash→地图 / 常驻入口 / 工具面板 / 图层管理四项 / 新建校验 / 采集态 / 导入 / 导出内容 / 相机默认 AR 关 / AR·RTK 专业版提示 / 关于页说明 / 双击返回 / DCIM/JonyMap），详见 `执行单_块1.md` §9；**待真机**：共存、旧包可开、相册 UI 旧照片不可见、真机 Splash；**待修**：导出 SAF 文件名被系统追加 `.json`（`<图层名>.geojson.json`）。
