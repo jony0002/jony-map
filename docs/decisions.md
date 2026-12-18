@@ -57,3 +57,9 @@
 - **旧名复核**：`app/src/main` 仅 KDoc 注释与 `about_photo_dir_note` 含旧版名（说明旧目录用），其余 0 残留；`AndroidManifest` label 引 `app_name`（JonyMap）；dex `JONY外业相机`/`JONY_` 0 命中。
 - **块1 关账**：功能项内业+模拟器全过；**真机 4 项挂账**（共存/旧包可开/旧照片不可见/真机 Splash）并入块2a 首趟。
 - **块2a 前置纸面**：`docs/块2a前置_字段模型坐标系目录_纸面方案.md`（目录契约/字段模型/坐标系/最小变更面/单测清单/待确认 A~D），**待确认、不落码**。
+
+### 2.5 2026-12-18 23:00 R3 拍板（2a-1 新建=SHP）+ 前置只读调研 + 2a-1 纸面
+- **用户 22:58 拍板**：块1 关账确认（真机4项挂账并入 2a 首趟，执行单单列）；2a-1 新建口径改为 **SHP 文件组为内部真相**（不先做 GeoJSON 再改；块1 GeoJSON 导出保留兼容，SHP 导出后置）；新建空层只支持点/线/面、只建空层不画要素；先只读核对三项目 + 本仓 SHP 现状，不复制源码/私有 so、不反编、不引 GDAL 运行时；字段系统「名称」固定文本不可删改、保留名 `id/fid/geometry`、五类+布尔可选、DBF 映射 C/N/D/L、字段名 10 字节限制须有「DBF 列名↔显示名」映射不截断乱码、编码/CPG 与导入一致；**sidecar `<图层>.jony.json` 必写**（字段显示名/字典/图层类型/系统字段映射）；目录 `JonyMap/data/` + `export/`、cacheDir/layers、filesDir/logs；SQLite/R-tree 派生归 2a-2（2a-1 评估不带骨架）；坐标系只声明不转换；照片改 `Documents/JonyMap/photos`（MediaStore 写入，真机验证；Android 10 不可见则回退 `DCIM/JonyMap` 并回报，不静默改）；先出 2a-1 最小变更面+单测清单确认后落码。
+- **三项目只读调研结论**：林地通（MapZone）新建走 `CreateLayerActivity`（坐标系默认 4490 + 字段表含字典项目列表）+ 私有 ZDB，导出走 native `mzShapeIO_ZdbPointerToShape`；ttcj 新建走模板 + GDAL native，**导出 SHP/DBF 有纯 Java writer**（`DataExport_SHP`/`DataExport_DBF`，但字段名/值 GB2312 硬截 11 字节、`.cpg=OEM`、LDID 77、Z 类型 11/13/15）；SurveyOnUCMap 走 GDAL/OGR `CreateLayer/CreateField` + `org.jeo.ogr.Shapefile`。**三项目均无可复用纯 Kotlin writer** → 自写最小空层 writer，以本仓现有 reader（`ShapefileImporter.probe`/`ShpParser`/`DbfHeader`/`ShpEncodingDetector`/`PrjTransform`）做回读契约校验。
+- **本仓现状**：SHP 只读链完整（ShpParser/ShpRecordReader/ShpPolygonRings/DbfHeader/DbfSchema/ShpEncodingDetector/PrjTransform），**无 SHP/DBF writer**；`MapLayer.type=SHP` 已存在；`MapCollectRules.editableLayers` 目前只列 GEOJSON；照片路径约 10 处 `DIRECTORY_DCIM`。
+- **2a-1 纸面**：`docs/块2a-1_最小变更面与单测清单_SHP新建_纸面方案.md`（§3 最小 SHP writer：SHP/SHX 100B 头、DBF 头/描述符/0x0D/0x1A、记录删除标记 0x20/0x2A、C/N/D/L 映射、UTF-8+CPG、CGCS2000 ESRI WKT `.prj`、sidecar v1、回读校验；§7 变更面；§8 单测 D/F/S/W/P 共 60+ 例；§11 待确认 A~D）；**待确认不落码**；证据批次 d002 已占号。
