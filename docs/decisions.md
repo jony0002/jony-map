@@ -32,4 +32,12 @@
 - **地图首屏系统返回键**：原实现（无 BackHandler，MapView 为栈底）按系统返回 = 直接 finish 退出；改为**双击退出确认**（首次 Toast「再按一次退出 JonyMap」，2 秒内再按才 `finish()`），仅在 MapView 为栈底时拦截，其它页面/栈中返回仍走系统默认回退。规则 `core/MapExitRules`（`DOUBLE_BACK_WINDOW_MS=2000`、`shouldExit`），单测 5 例。
 - **关于页**：新增照片目录隔离说明（`about_photo_dir_note`：DCIM/JonyMap 与旧版 DCIM/JONY外业相机 隔离、v1 不迁移旧照片）。
 - **复核数字**：单测 200 文件 / 1985 例 / 0 失败 / 0 错误 / 2 skipped；APK 16,031,284 B sha256 `1838e5ae8fb1f0045265e96628d97b7abf5fd4749ab80fa9355d746aa48bd9cb`（重签，cert 同）；dex 抽查新增 `MapExitRules` / `再按一次退出 JonyMap` 命中。
-- **阻塞**：GitHub `jony0002/jony-map` 尚未创建（Repository not found，remote 已加、push 待建库）；真机 `adb devices` 无设备 → 真机验收待连机。
+- **当时阻塞**：GitHub `jony0002/jony-map` 尚未创建（Repository not found，remote 已加、push 待建库）；真机 `adb devices` 无设备 → 真机验收待连机。
+- **后续（21:40 已解）**：远端建库完成，见 §2.2。
+
+### 2.2 2026-12-18 21:40 远端建库与 LOCAL=REMOTE
+- 首次建库为 **SHA-256 对象格式**（GitHub 建库页 Hash algorithm 选项）→ 本地/旧相机库均为 SHA-1，push 报 `fatal: the receiving end does not support this repository's hash algorithm`（探测远端 `object-format=sha256`）。
+- 用户删库重建为 **SHA-1**（探测 `object-format=sha1`）；`git push -u origin main` 成功（`main -> main`，tracking 已设）。
+- **LOCAL=REMOTE=`cc15c750c0a5a041a64d2b7eded419d25677c84f`**（`git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 一致）；远端分支仅 `main`，无 tag。
+- 说明：建库页 Hash algorithm 选 **SHA-1**（默认）；上一条对话里的「选 SHA-256」指的是 SSH 主机指纹，不是对象格式。
+- 证据：`D:/work/tem/JonyMap/d001/remote_check.txt`。
