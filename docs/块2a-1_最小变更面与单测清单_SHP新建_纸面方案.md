@@ -1,8 +1,8 @@
 # 块2a-1 最小变更面与单测清单（新建 = SHP，文件为真相）
 
-> 依据：2026-12-18 R3 拍板（用户 22:58；见 `docs/decisions.md` §2.5）。
-> 状态：**待确认，不落码**。确认后按 §9 顺序落码；不跨 2a-2 缓存 / 2a-3 SHP 导入 / 块3 编辑 / 2b 大数据 / RTK / ARCore。
-> 边界：不改 `namespace` / 包名 / `applicationId`；不引 GDAL 运行时；不复制三项目源码/私有 so、不反编。
+> 依据：2026-12-18 R3 拍板（用户 22:58；见 `docs/decisions.md` §2.5）；R4 拍板（用户 23:15；见 `docs/decisions.md` §2.6）定稿。
+> 状态：**已落码（R4 拍板）**：commit `54bc17b`（照片链独立提交）+ `8341357`（2a-1 SHP）；落码清单见 §12，证据 `D:/work/tem/JonyMap/d002/`。
+> 边界：不跨 2a-2 缓存 / 2a-3 SHP 导入 / 块3 编辑 / 2b 大数据 / RTK / ARCore；不改 `namespace` / 包名 / `applicationId`；不引 GDAL 运行时；不复制三项目源码/私有 so、不反编。
 
 ---
 
@@ -121,13 +121,15 @@
 
 | 字段类型 | DBF 类型 | length | decimals | 值 | sidecar 额外 |
 |---|---|---|---|---|---|
-| 文本 TEXT | `C` | 100（可配 1..254） | 0 | UTF-8 字符串 | — |
+| 文本 TEXT | `C` | **254（可配 1..254，按字节）** | 0 | UTF-8 字符串；超长拒绝不静默截断 | — |
 | 整数 INTEGER | `N` | 10 | 0 | 十进制整数字符串 | — |
 | 小数 DECIMAL | `N` | 19 | 6 | 十进制小数（定点 6 位） | — |
 | 日期 DATE | `D` | 8 | 0 | `yyyy-MM-dd` ↔ `YYYYMMDD` | — |
-| 字典 DICT | `C` | 100 | 0 | 选中项文本（UTF-8） | `options: [...]`（层内静态） |
+| 字典 DICT | `C` | **254（可配 1..254，按字节）** | 0 | 选中项文本（UTF-8）；超长拒绝 | `options: [...]`（层内静态） |
 | 布尔 BOOLEAN（可选） | `L` | 1 | 0 | `T`/`F` | — |
-| 系统字段「名称」 | `C` | 100 | 0 | 要素名称 | `system: true` |
+| 系统字段「名称」 | `C` | **254** | 0 | 要素名称 | `system: true` |
+
+> R4 拍板 C：TEXT/DICT 默认长度 `C(254)` 或可配置，按字节校验，超长**不静默截断**（`LayerFieldRules.validateValue` 报错含「不自动截断」）；记录长度 `1+Σlength` 与头长度 `32+32n+1` 写前校验 ≤65535。
 
 ### 3.5 编码 / CPG 策略
 
@@ -157,11 +159,11 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
   "dbfEncoding": "UTF-8",
   "files": ["小班边界.shp", "小班边界.shx", "小班边界.dbf", "小班边界.prj", "小班边界.cpg"],
   "fields": [
-    { "displayName": "名称", "dbfName": "NAME", "type": "TEXT", "length": 100, "decimals": 0, "system": true },
-    { "displayName": "小班号", "dbfName": "F001", "type": "TEXT", "length": 100, "decimals": 0 },
+    { "displayName": "名称", "dbfName": "NAME", "type": "TEXT", "length": 254, "decimals": 0, "system": true },
+    { "displayName": "小班号", "dbfName": "F001", "type": "TEXT", "length": 254, "decimals": 0 },
     { "displayName": "面积", "dbfName": "F002", "type": "DECIMAL", "length": 19, "decimals": 6 },
     { "displayName": "调查日期", "dbfName": "F003", "type": "DATE", "length": 8, "decimals": 0 },
-    { "displayName": "地类", "dbfName": "F004", "type": "DICT", "length": 100, "decimals": 0, "options": ["乔木林地", "灌木林地"] }
+    { "displayName": "地类", "dbfName": "F004", "type": "DICT", "length": 254, "decimals": 0, "options": ["乔木林地", "灌木林地"] }
   ],
   "createdAt": "2026-12-18T23:10:00+08:00",
   "updatedAt": "2026-12-18T23:10:00+08:00"
@@ -229,19 +231,21 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 
 ---
 
-## §6 照片路径（R3 拍板 5）
+## §6 照片路径（R3 拍板 5；R4 补条 3 已落码）
 
-- 单源改为：`SpotPhotoDirectory`：
+- 单源改为：`SpotPhotoDirectory`（实际实现）：
   - `RELATIVE_ROOT = "Documents/JonyMap/photos"`（相对公共存储根）；
   - `FALLBACK_RELATIVE_ROOT = "DCIM/JonyMap"`（回退常量，仅常量保留）；
-  - `photoRoot()` = `Environment.getExternalStoragePublicDirectory(DIRECTORY_DOCUMENTS)/JonyMap/photos`；
-  - `spotPhotoDir(...)` 基目录由调用方传 `photoRoot()`。
+  - `ACTIVE_RELATIVE_ROOT = RELATIVE_ROOT`（**单点开关**：回退只改这一行并回报拍板）；
+  - `photoRoot(publicRoot)` = `File(publicRoot, ACTIVE_RELATIVE_ROOT)`（调用方传 `Environment.getExternalStorageDirectory()`）；
+  - `mediaRelativePathPrefix()` = `Documents/JonyMap/photos/`；`mediaRelativePath(archiveFolderPath)` 与 `spotPhotoDir(...)` 共用同一套段清洗。
 - 写入（API 29+）：MediaStore `Images` insert：`RELATIVE_PATH = "Documents/JonyMap/photos/<layerBase>/<spotId>/"`、`DISPLAY_NAME`、`MIME_TYPE=image/jpeg`；API 28- 走 `File(photoRoot(), ...)`。
-- 查询：`relative_path = ?` / `LIKE "Documents/JonyMap/photos/%"` 同步；扫描/相册/照片标记/备份根同源。
-- 展示：`FolderSelectionDrawer` 路径前缀改 `SpotPhotoDirectory.RELATIVE_ROOT`；关于页 `about_photo_dir_note` 改为 `Documents/JonyMap/photos`（保留旧版隔离/不迁移说明）。
+- 查询：`relative_path = ?` / `LIKE "Documents/JonyMap/photos/%"` 同步（`GalleryRepositoryImpl.ROOT_RELATIVE_PATH` 由单源派生）；扫描/相册/照片标记/备份根同源。
+- 展示：`FolderSelectionDrawer` 路径前缀用 `ACTIVE_RELATIVE_ROOT`；关于页 `about_photo_dir_note` 改为 `Documents/JonyMap/photos`（保留旧版隔离/不迁移说明）。
 - **回退纪律**：真机（含 Android 10）验证相册可见性；若不可见或 MediaStore insert 失败 → 仅切换单源常量为 `DCIM/JonyMap`，回报用户拍板，⛔ 不静默改、不双写两处。
-- 影响面（约 12 个 main + 3 个 test）：
-  `SpotPhotoDirectory.kt`、`CameraRepositoryImpl.kt`、`PhotoMarkRepository.kt`、`PhotoMarkScanner.kt`、`GalleryRepositoryImpl.kt`、`FolderRepositoryImpl.kt`、`HwbkBackupStore.kt`、`SpotRepositoryImpl.kt`、`AppViewModel.kt`、`SpotAttributeScreen.kt`、`FolderSelectionDrawer.kt`、`AboutScreen.kt` + `strings.xml`；测试 `ArchiveLayerPathTest`、`SpotPhotoDirectoryTest`、`PhotoMarkScannerTest`。
+- 实际改动文件（18 个，独立 commit `54bc17b`）：
+  `SpotPhotoDirectory.kt`、`CameraRepositoryImpl.kt`、`PhotoMarkRepository.kt`、`GalleryRepositoryImpl.kt`、`FolderRepositoryImpl.kt`、`HwbkBackupStore.kt`、`SpotRepositoryImpl.kt`、`AppViewModel.kt`（仅 `disposeArchiveDir`）、`SpotAttributeScreen.kt`、`FolderSelectionDrawer.kt`、`AppNavHost.kt`、`ArchiveLayerPath.kt`、`SpotArchiveNaming.kt`、`AboutScreen.kt` + `strings.xml`；测试 `PhotoStorageRulesTest.kt`（新增）、`ArchiveLayerPathTest.kt`、`SpotPhotoDirectoryTest.kt`。
+- 模拟器实证（Android 11，`d002/`）：拍照落 `/sdcard/Documents/JonyMap/photos/直接拍照/JonyMap_2026-12-18-15-43-59-757.jpg`（61,995 B），MediaStore 行 `relative_path=Documents/JonyMap/photos/直接拍照/`；旧 `DCIM/JonyMap/直接拍照/` 仅留 14:14 旧文件未被写入。真机相册可见性仍挂账。
 
 ---
 
@@ -256,14 +260,17 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 | `core/layer/LayerFieldRules.kt` | 默认字段、保留名、显示名校验、字典校验、值校验、`dbfName` 生成（NAME/F001…）、有要素禁改类型 |
 | `core/layer/LayerCrs.kt` | 展示串 `CGCS2000经纬度 EPSG:4490`、`EPSG:4490`、ESRI WKT、`DBF_ENCODING="UTF-8"`、`CPG_TEXT="UTF-8"`、`LDID=0x00` |
 | `core/layer/LayerFileNaming.kt` | 图层基名清洗、唯一目录名 `_2/_3`、组内文件名 |
-| `core/layer/LayerDirectory.kt` | `JonyMap/data`、`JonyMap/export`、`cacheDir/layers`、`filesDir/logs`、`Documents/JonyMap/photos` 路径与幂等创建 |
-| `core/layer/LayerSidecar.kt` | `jony.layer.v1` 模型 + JSON 编/解码（`org.json` 或现有 JSON 依赖，不引新库） |
+| `core/layer/LayerDirectory.kt` | `JonyMap/data`、`JonyMap/export`、`cacheDir/layers`、`filesDir/logs` 路径与幂等创建 |
+| `core/layer/LayerSidecar.kt` | `jony.layer.v1` 模型 + JSON 编/解码（`kotlinx.serialization`，不引新库） |
+| `core/layer/LayerDraft.kt` | 新建草稿（名称 / 几何类型 / 字段表），UI → writer 的入参 |
+| `core/layer/LayerRegistry.kt` | 持久化图层列表 + 扫描结果合并（SHP 以磁盘为准；缺失/半套移除；扫描到的新层追加） |
 
-### 7.2 新增（writer，java.io 纯函数，JVM 可测）
+### 7.2 新增（writer / 存储，java.io 纯函数，JVM 可测）
 
 | 文件 | 职责 |
 |---|---|
-| `data/writer/shp/ShpEmptyLayerWriter.kt` | 写 100B SHP/SHX 头、DBF 头+描述符+0x0D+0x1A、`.prj`、`.cpg`、sidecar；临时目录原子落位；失败清理 |
+| `data/writer/shp/ShpEmptyLayerWriter.kt` | 写 100B SHP/SHX 头、DBF 头+描述符+0x0D+0x1A、`.prj`、`.cpg`、sidecar；临时目录 `.tmp-<uuid>` 写 6 件 → 回读自检（`ShapefileImporter.probe`/`ShpParser.parse`/`PrjTransform`/字段逐项）→ 原子改名；失败清理、同名 `_2/_3` |
+| `data/layer/ShpLayerStore.kt` | `JonyMap/data/` 最小文件扫描/内存注册（2a-1 无 SQLite/R-tree）：`scan()`/`inspect(dir)`/`create(draft)`/`renameDisplayName`（只改 sidecar）/`deleteLayer`（仅 dataRoot 直接子目录）；完整六件+sidecar 且字段/文件集一致才收；半套不进列表 |
 
 ### 7.3 新增（UI）
 
@@ -276,16 +283,20 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 | 文件 | 改动 |
 |---|---|
 | `LayerManagerBar.kt` | 「新建」打开 `NewLayerDialog`；回调 `onNewLayer(draft: LayerDraft)`（名称/几何类型/字段表） |
-| `LayerManagerBarRules.kt` | 新建校验补「类型必选」；导出仅对非空 GEOJSON 可用（SHP 导出后置，按钮保持灰） |
-| `MapScreen.kt` | 新建：`ensureDirs` → `ShpEmptyLayerWriter.write` → `onLayersChanged(layers + MapLayer(type=SHP, filePath=<shp>, features=empty))`；失败 Toast 原因；不生成 GeoJSON |
-| `MapCollectRules.kt` | 可编辑层 = 兼容 GEOJSON + `JonyMap/data/` 下新建 SHP 层（手绘/轨迹仍占位「块3开放」）—— 见 §11 待确认 D |
-| `SpotPhotoDirectory.kt` + 照片链 11 文件（§6） | 路径单源切 `Documents/JonyMap/photos`，回退常量保留 |
+| `LayerManagerBarRules.kt` | 新建校验补 `LayerFieldRules.validateLayerName`（非法字符/保留名）；导出仅对非空 GEOJSON 可用（SHP 导出后置，按钮保持灰） |
+| `MapScreen.kt` | 新建：`LayerDirectory.dataRoot/ensureDir(exportRoot)` → `ShpLayerStore.create(draft)` → `onLayersChanged(layers + MapLayer(type=SHP, filePath=<shp>, features=empty))`；失败 Toast 原因；不生成 GeoJSON；采集选层 `onUnavailable` Toast 提示 |
+| `AppViewModel.kt` | `loadMapLayers` 扫描 `data/` 合并（`LayerRegistry.merge`，变化时回写持久化）；`renameMapLayer` 对 SHP 只改 sidecar 后 `applyMapLayerRename`；`removeMapLayer` 对 SHP 删本层目录；`disposeArchiveDir` 照片链改单源（照片 commit） |
+| `CollectLayerPicker.kt` | 空 SHP 层置灰 + 右侧「空层 · 块3手绘开放」，点击只回调 `onUnavailable(hint)` 不进入采集；可选层 `onPick(layer)`；副标题「只列点 / 线 / 面图层（GeoJSON 与新建 SHP 层）」 |
+| `LayerManagerPanel.kt` | 空 SHP 层「图层信息」增行 `状态 = 空层（块3手绘开放）` |
+| `MapCollectRules.kt` | 可编辑层 = 兼容 GEOJSON + 新建 SHP 层；`isCollectable`（GEOJSON 恒可 / SHP 非空可选）、`unavailableHint`（空 SHP → `HINT_SHP_EMPTY`） |
+| `NewLayerDialog.kt` | 图层名 / 只读坐标系 / 点线面单选 / 字段表（系统「名称」锁定；用户字段：字段名、类型下拉、可配长度（字节）、字典选项）/ 校验与错误文案 |
+| `SpotPhotoDirectory.kt` + 照片链（§6，独立 commit） | 路径单源切 `Documents/JonyMap/photos`，回退常量保留 |
 | `AboutScreen.kt` + `strings.xml` | `about_photo_dir_note` 改新照片路径（仍注明与旧版隔离、v1 不迁移） |
-| `docs/decisions.md` / `docs/文档索引.md` / `docs/目录注册表.md` | 落码后同步记录 |
+| `docs/decisions.md` / `docs/文档索引.md` / `docs/目录注册表.md` | 落码后同步记录（§12） |
 
 ### 7.5 明确不做（2a-1）
 
-- ⛔ 2a-2：扫描 `data/`、SQLite/R-tree、坏库回退、删缓存重建、外部变更检测。
+- ⛔ 2a-2：SQLite/R-tree、坏库回退、删缓存重建、外部变更检测（2a-1 只有最小文件扫描/内存注册 + 现有 `map_layers.json` 持久化）。
 - ⛔ 2a-3：SHP 直接导入、存量 SHP 字段映射回填。
 - ⛔ SHP 导出（多文件打包/目录策略后置）；块1 GeoJSON 导出保留不动。
 - ⛔ 块3 手绘/轨迹落要素；混合几何；字段改类型/删除；字典改选项。
@@ -307,7 +318,7 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 - F-01 默认字段 `[名称 TEXT system]`；不强制用户字段
 - F-02 保留名 `名称/id/fid/geometry` 拒绝（大小写不敏感）
 - F-03 空名/重复名/非法字符/超长拒绝
-- F-04 类型 → DBF：TEXT→C(100,0)、INTEGER→N(10,0)、DECIMAL→N(19,6)、DATE→D(8,0)、DICT→C(100,0)、BOOLEAN→L(1,0)
+- F-04 类型 → DBF：TEXT→C(254,0)、INTEGER→N(10,0)、DECIMAL→N(19,6)、DATE→D(8,0)、DICT→C(254,0)、BOOLEAN→L(1,0)（R4 拍板 C：TEXT/DICT 默认 254）
 - F-05 字典选项：空/重复/超长拒绝；值必须在选项内
 - F-06 日期严格 `yyyy-MM-dd`（拒 `2026-02-30`、`2026/1/1`）
 - F-07 INTEGER/DECIMAL/TEXT/BOOLEAN 值校验
@@ -316,7 +327,7 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 - F-10 系统字段不可删/不可改类型/不可改名
 - F-11 有要素禁改类型；空层可加字段；有要素字段表只读
 - F-12 记录长度公式 `1 + Σlength`（含六类型混合）
-- F-13 DBF 文本按字符边界截断（UTF-8 中文不产生半个字符）
+- F-13 超长不静默截断：TEXT/DICT 按字节校验超长拒绝（文案含「不自动截断」）；`truncateUtf8AtCharBoundary` 仅显式确认 API 按字符边界截断（UTF-8 中文不产生半个字符）
 - F-14 记录删除标记常量：有效 `0x20` / 删除 `0x2A`
 - F-15 记录值编码：C 左对齐空格补 / N 右对齐空格补 / D `YYYYMMDD` / L `T/F/?`
 - F-16 `LayerFieldDef` 顺序与 sidecar/DBF 描述符顺序一致
@@ -361,6 +372,7 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 
 ### 8.6 回归
 - 全量 `testDebugUnitTest`（基线 1993 例）保持 0 失败；块1 GeoJSON 导出/回读、AR/相机 CSV 33 列零改动。
+- **实际落码（R4 后）**：210 文件 / **2066 例** / 0 失败 / 0 错误 / 2 skipped（基线 1993 + 73）；新增 9 个测试类：`LayerFieldRulesTest`、`LayerCrsTest`、`LayerFileNamingTest`、`LayerDirectoryTest`、`LayerSidecarTest`、`LayerRegistryTest`、`ShpEmptyLayerWriterTest`（W-01~W-18 含 W-15 注入失败清理 / W-15b 非法草稿不落盘 / W-16 `_2` 不覆盖 / W-17 时间戳）、`ShpLayerStoreTest`（S-01~S-11 含半套/坏 sidecar/旧 schema/坏 prj 兜底/字段不一致/越界删除）、`PhotoStorageRulesTest`（P-01~P-08）；更新 `MapCollectRulesTest`（C-01/C-09）、`LayerManagerBarRulesTest`（L-07）、`ArchiveLayerPathTest`、`SpotPhotoDirectoryTest`。证据 `d002/unit_test_summary.txt`。
 
 ---
 
@@ -381,9 +393,32 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 
 ---
 
-## §11 待确认点（回一句即定稿落码）
+## §11 R4 拍板（2026-12-18，已定稿；原待确认点作废）
 
-- **A. 目录形态**：`JonyMap/data/<图层名>/<图层名>.shp`（推荐，目录式成组） vs 平铺 `JonyMap/data/<图层名>.shp` + 同名 sidecar。
-- **B. DBF 列名**：`NAME` + `F001…`（推荐，显示名全进 sidecar，杜绝截断） vs 允许纯 ASCII 合法显示名直通 DBF 列名。
-- **C. 编码**：`UTF-8` + `.cpg=UTF-8` + LDID `0x00`（推荐，与导入链一致） vs `GBK` + `.cpg=GBK`（国内旧 GIS 兼容更好）。
-- **D. 采集选层**：2a-1 是否把 `MapCollectRules.editableLayers` 改为「兼容 GEOJSON + 新建 SHP 层」（推荐，否则新层在采集入口不可见）还是保持只列 GEOJSON 到块3 一起改。
+- **A（目录形态）**：同意成组目录 `JonyMap/data/<sanitized图层名+唯一后缀>/<base>.{shp,shx,dbf,prj,cpg}` + `<base>.jony.json`；目录名创建后固定，改名**只改 sidecar 显示名**不迁移；非法字符/Windows 保留名/同名 `_2/_3` 由 `LayerFileNaming` 处理。
+- **B（DBF 列名）**：同意统一 `NAME` + `F001…`，显示名全进 sidecar；v1 不做 ASCII 直通；字段名 ≤10 字节 / 字段数 ≤255 / 总记录长度 ≤65535 写前校验。
+- **C（编码与长度）**：同意 `UTF-8` + `.cpg=UTF-8` + LDID `0x00`；**TEXT/DICT 默认长度改 `C(254)` 或可配置**，按字节校验，超长不静默截断；校验 DBF 总记录长度。
+- **D（采集选层）**：2a-1 采集选层兼容 GEOJSON + 新建 SHP 层；空 SHP 层可见并标注「空层 · 块3手绘开放」（置灰 + 点击提示），非空可选，不假可用。
+- **补条 1**：空 SHP 层必须被现有导入 probe / 图层管理 / 采集选层 / 扫描 data/ 容忍，0 要素不消失，补单测。
+- **补条 2**：2a-1 不做 SQLite/R-tree，但要有最小文件扫描/内存注册（`ShpLayerStore` + `LayerRegistry`），新建后立即出现、重启扫描出现；2a-2 再升级缓存。
+- **补条 3**：照片链改 `Documents/JonyMap/photos` + MediaStore 插入 + 回退 `DCIM/JonyMap`，单源 `SpotPhotoDirectory`；**独立提交/单测，不混 SHP writer**；真机验相册可见，不可见回退并回报。
+- **补条 4**：`.prj` 写 CGCS2000 WKT 供外部；sidecar `crs=EPSG:4490` 为权威；`PrjTransform` 不识别时 sidecar 兜底，不静默当 WGS84，补单测。
+- **补条 5**：临时目录写完原子改名；半套文件不进列表；失败清理。
+
+---
+
+## §12 落码清单（R4 执行结果，证据 `D:/work/tem/JonyMap/d002/`）
+
+| 项 | 结果 |
+|---|---|
+| 照片链独立 commit | `54bc17b`（18 文件；`SpotPhotoDirectory` 单源 + 照片链 13 main + strings + 3 test；`AppViewModel` 仅 `disposeArchiveDir`） |
+| 2a-1 代码 commit | `8341357`（29 文件；core/layer 9 新 + `ShpEmptyLayerWriter` + `ShpLayerStore` + `NewLayerDialog` + UI/规则改动 + 8 新测试 + 2 更新测试） |
+| 全量单测 | 210 文件 / 2066 例 / 0 失败 / 0 错误 / 2 skipped（`unit_test_summary.txt`） |
+| Release 构建 | `assembleRelease` 成功；`zipalign -f -p 4` + `apksigner`（cert SHA-256 `2eec4ccb…8efb6`） |
+| APK | `d002/JonyMap-1.0.0-block2a1.apk` 16,064,052 B sha256 `cac4f8d35ea4db67ab90ff7a005aedbe28c875f5beaa66ecd645724117f7eed5` |
+| 包信息 | `aapt2 dump badging`：`com.jony.map` / versionCode 1 / versionName 1.0.0 / label `JonyMap` |
+| dex 抽查 | `ShpEmptyLayerWriter`/`ShpLayerStore`/`LayerSidecar`/`LayerFieldRules`/`LayerFileNaming`/`LayerCrs`/`LayerRegistry`/`LayerDraft`/`NewLayerDialog`/`jony.layer.v1`/`Documents/JonyMap/photos`/`DCIM/JonyMap`/`EPSG:4490`/`CGCS2000`/`GCS_China_Geodetic_Coordinate_System_2000`/`空层 · 块3手绘开放`/`新建空矢量图层` 全 HIT；`JONY外业相机` 0 残留；`F001` 为运行时拼接（`F%03d`）dex 无字面量属预期（`dex_check.txt`） |
+| 模拟器验收（ttcj_api30 / Android 11） | 新建面层 `xiaoban`（字段 xiaobanhao TEXT 254 + dilei DICT 254 options）→ 六件落盘；`verify_shp_files.py` 41 项全 PASS（`w17_python_check.txt`）；重启仍在；删 `map_layers.json` 重启由扫描重建（`map_layers_after_scan.json`）；图层信息「状态=空层（块3手绘开放）」；改名 `xiaoban→xiaoban_ren` 只改 sidecar（目录仍 `xiaoban/`，`updatedAt` 变）；采集选层空 SHP 置灰 + Toast「空层 · 块3手绘开放」不进入采集；关于页新路径文案命中；拍照落 `Documents/JonyMap/photos/直接拍照/` 且 MediaStore 行可见 |
+| 模拟器未覆盖（转真机趟） | SAF 列表项点击在本模拟器无响应 → 导入 `t1500.shp` 的非空 SHP 可选性未走 UI 实测（由 `MapCollectRulesTest` C-09 覆盖）；真机相册可见性；六件文件管理器可见；共存/旧包可开/真机 Splash |
+| 执行单 | `d002/执行单_块2a-1.md`（含真机挂账） |
+| 远端 | commit + push 后 `git rev-parse HEAD` == `git ls-remote origin refs/heads/main`（见 `d002/remote_check.txt`） |
