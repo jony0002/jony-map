@@ -31,10 +31,13 @@ import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.domain.model.MapLayer
 
 /**
- * 可编辑图层选择栏（块1，R1 拍板 B1-7）。
+ * 可编辑图层选择栏（块1，R1 拍板 B1-7；块2a-1 R4 拍板 D 扩展）。
  *
- * 只列点/线/面 GEOJSON（空层也可选，首要素定几何类型）；空态给文案 + 去图层管理。
- * 点层 → 回调进采集态（记 targetLayerId）；关闭回常态。
+ * 列出 GEOJSON + 新建 SHP 层：
+ * - GEOJSON：空层也可选（首要素定几何类型）；
+ * - SHP：空层可见但置灰，右侧标「空层 · 块3手绘开放」，点击只回调提示不进入采集；
+ *   非空 SHP 层可选；
+ * - 空态给文案 + 去图层管理。
  */
 @Composable
 fun CollectLayerPicker(
@@ -42,6 +45,7 @@ fun CollectLayerPicker(
     onPick: (MapLayer) -> Unit,
     onDismiss: () -> Unit,
     onGoLayerManager: () -> Unit,
+    onUnavailable: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val editable = MapCollectRules.editableLayers(layers)
@@ -59,7 +63,7 @@ fun CollectLayerPicker(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "只列点 / 线 / 面 GeoJSON 图层",
+                text = "只列点 / 线 / 面图层（GeoJSON 与新建 SHP 层）",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
@@ -81,30 +85,41 @@ fun CollectLayerPicker(
                         .verticalScroll(rememberScrollState())
                 ) {
                     editable.forEach { layer ->
+                        val collectable = MapCollectRules.isCollectable(layer)
+                        val hint = MapCollectRules.unavailableHint(layer)
+                        val contentColor = if (collectable) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onPick(layer) }
+                                .clickable {
+                                    if (collectable) onPick(layer)
+                                    else onUnavailable(hint ?: MapCollectRules.HINT_SHP_EMPTY)
+                                }
                                 .padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 Icons.Default.Layers,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (collectable) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
                                 layer.name,
                                 fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = contentColor,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "${layer.features.size} 个要素",
+                                text = hint ?: "${layer.features.size} 个要素",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

@@ -1,6 +1,9 @@
 package com.example.xiaofucamera.core
 
+import com.example.xiaofucamera.domain.model.FeatureType
+import com.example.xiaofucamera.domain.model.GeoCoordinate
 import com.example.xiaofucamera.domain.model.LayerType
+import com.example.xiaofucamera.domain.model.MapFeature
 import com.example.xiaofucamera.domain.model.MapLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,9 +19,9 @@ class MapCollectRulesTest {
 
     private fun layer(name: String, type: LayerType) = MapLayer(name = name, type = type)
 
-    // C-01：可编辑图层只列 GEOJSON
+    // C-01：可编辑图层列 GEOJSON + 新建 SHP 层（块2a-1 R4 拍板 D）；其余类型不列
     @Test
-    fun `C-01 可编辑图层只列 GEOJSON`() {
+    fun `C-01 可编辑图层列 GEOJSON 与 SHP`() {
         val all = listOf(
             layer("kml", LayerType.KML),
             layer("kmz", LayerType.KMZ),
@@ -27,8 +30,37 @@ class MapCollectRulesTest {
             layer("pack", LayerType.SPOT_PACK),
             layer("geo", LayerType.GEOJSON),
         )
-        assertEquals(listOf("geo"), MapCollectRules.editableLayers(all).map { it.name })
+        assertEquals(listOf("shp", "geo"), MapCollectRules.editableLayers(all).map { it.name })
         assertTrue(MapCollectRules.editableLayers(emptyList()).isEmpty())
+    }
+
+    // C-09（块2a-1 D）：空 SHP 层可见但不可选，标注空层/块3手绘开放；非空 SHP 可选；GEOJSON 空层仍可选
+    @Test
+    fun `C-09 空SHP层可见不可选_非空可选_GEOJSON空层可选`() {
+        val emptyShp = MapLayer(name = "空SHP", type = LayerType.SHP, features = emptyList())
+        val nonEmptyShp = MapLayer(
+            name = "非空SHP",
+            type = LayerType.SHP,
+            features = listOf(
+                MapFeature(
+                    name = "点1",
+                    type = FeatureType.POINT,
+                    coordinates = listOf(GeoCoordinate(30.0, 120.0)),
+                )
+            ),
+        )
+        val emptyGeo = MapLayer(name = "空GEO", type = LayerType.GEOJSON, features = emptyList())
+
+        assertEquals(
+            listOf("空SHP", "非空SHP", "空GEO"),
+            MapCollectRules.editableLayers(listOf(emptyShp, nonEmptyShp, emptyGeo)).map { it.name },
+        )
+        assertFalse(MapCollectRules.isCollectable(emptyShp))
+        assertTrue(MapCollectRules.isCollectable(nonEmptyShp))
+        assertTrue(MapCollectRules.isCollectable(emptyGeo))
+        assertEquals("空层 · 块3手绘开放", MapCollectRules.unavailableHint(emptyShp))
+        assertNull(MapCollectRules.unavailableHint(nonEmptyShp))
+        assertNull(MapCollectRules.unavailableHint(emptyGeo))
     }
 
     // C-02：空 GEOJSON 层也可选（首要素定几何类型）

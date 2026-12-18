@@ -34,13 +34,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.xiaofucamera.core.LayerManagerBarRules
+import com.example.xiaofucamera.core.layer.LayerDraft
 import com.example.xiaofucamera.domain.model.MapLayer
 
 /**
- * 图层管理底部四项（块1，R1 拍板 UQ-07 / UQ-09 / B1-8）。
+ * 图层管理底部四项（块1，R1 拍板 UQ-07 / UQ-09 / B1-8；块2a-1 新建改为 SHP 空层）。
  *
  * 新建 / 导入 / 添加 / 导出；原右上「+」归导入并移到底部。
- * 新建只输名称、不选几何类型（首要素定类型）；导出空层禁用；
+ * 新建弹 [NewLayerDialog]（名称 + 点/线/面 + 字段表 → 空 SHP 文件组）；导出空层禁用；
  * 添加的数据源 = 图层库（块2a 前不可用，点不可用/置灰）。
  */
 @Composable
@@ -48,7 +49,7 @@ fun LayerManagerBar(
     layers: List<MapLayer>,
     importing: Boolean,
     vectorWorkBusy: Boolean,
-    onNewLayer: (String) -> Unit,
+    onNewLayer: (LayerDraft) -> Unit,
     onImport: () -> Unit,
     onAddFromLibrary: () -> Unit,
     onExport: (MapLayer) -> Unit,
@@ -117,9 +118,9 @@ fun LayerManagerBar(
         NewLayerDialog(
             existing = layers.map { it.name },
             onDismiss = { showNewDialog = false },
-            onConfirm = { name ->
+            onConfirm = { draft ->
                 showNewDialog = false
-                onNewLayer(name)
+                onNewLayer(draft)
             }
         )
     }
@@ -133,49 +134,6 @@ fun LayerManagerBar(
             }
         )
     }
-}
-
-/** 新建图层：只输名称、不选几何类型（`MapLayer` 无几何类型字段，首要素定类型）。 */
-@Composable
-private fun NewLayerDialog(
-    existing: List<String>,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var input by remember { mutableStateOf("") }
-    val error = LayerManagerBarRules.validateNewLayerName(input, existing)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建图层", fontSize = 15.sp) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    singleLine = true,
-                    label = { Text("图层名称", fontSize = 11.sp) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (error != null && input.isNotEmpty()) {
-                    Text(
-                        error,
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = error == null,
-                onClick = { onConfirm(input.trim()) }
-            ) { Text("确定", fontSize = 13.sp) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", fontSize = 13.sp) }
-        }
-    )
 }
 
 /** 导出目标层选择（多个非空 GEOJSON 层时弹出；仅一个时直接导出）。 */

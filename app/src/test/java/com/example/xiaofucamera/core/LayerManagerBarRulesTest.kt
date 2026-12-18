@@ -7,6 +7,7 @@ import com.example.xiaofucamera.domain.model.MapFeature
 import com.example.xiaofucamera.domain.model.MapLayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -129,6 +130,9 @@ class LayerManagerBarRulesTest {
         assertEquals("已有同名图层", LayerManagerBarRules.validateNewLayerName(" 地块A ", existing))
         assertNull(LayerManagerBarRules.validateNewLayerName("地块C", existing))
         assertNull(LayerManagerBarRules.validateNewLayerName(" 地块C ", existing))
+        // 块2a-1：超长/控制字符拒绝
+        assertNotNull(LayerManagerBarRules.validateNewLayerName("x".repeat(65), existing))
+        assertNotNull(LayerManagerBarRules.validateNewLayerName("a\u0001b", existing))
     }
 
     // L-08：四项 id 唯一，描述非空

@@ -8,7 +8,10 @@ import com.example.xiaofucamera.domain.model.MapLayer
  *
  * 口径：
  * - 底栏常驻「采集」（不叫「编辑」）；点开底部弹可编辑图层选择栏；
- * - 可编辑图层 = `LayerType.GEOJSON`（点/线/面；空层也可选，首要素定几何类型）；
+ * - 可编辑图层（块2a-1 R4 拍板 D）= 兼容 `LayerType.GEOJSON` + 新建 `LayerType.SHP` 层；
+ *   - GEOJSON：空层也可选（首要素定几何类型，块1 行为不变）；
+ *   - SHP：**空层可见但不可选**（标注「空层 · 块3手绘开放」，点击只提示，不假可用）；
+ *     非空 SHP 层可选；
  * - 选层后进**采集态**：常驻按钮（定位/图层/拍照/工具）隐藏，只留采集工具栏 + 退出；
  * - 块1 只做 UI + 选层：手绘 / 轨迹只占位提示「块3开放」不落点；回退在无草稿时禁用；
  *   完成 = 退出采集态回普通底栏。
@@ -36,13 +39,35 @@ object MapCollectRules {
     const val HINT_DRAW_PLACEHOLDER = "块3开放"
     const val HINT_TRACK_PLACEHOLDER = "块3开放"
 
+    /** 空 SHP 层在采集选层里的标注/点击提示（R4 拍板 D：不假可用）。 */
+    const val HINT_SHP_EMPTY = "空层 · 块3手绘开放"
+
     /** 选层栏空态文案（B1-7 拍板原文）。 */
     const val EMPTY_LAYER_HINT = "暂无可编辑矢量图层，请先新建或导入"
     const val GO_LAYER_MANAGER = "去图层管理"
 
-    /** 可编辑图层：只列点/线/面 GEOJSON；KML/KMZ/SHP/PHOTO/SPOT_PACK 一律不列。 */
+    /**
+     * 可编辑图层（选层栏展示范围）：GEOJSON + 新建 SHP 层；KML/KMZ/PHOTO/SPOT_PACK 不列。
+     * 注意：进入列表 ≠ 可选——SHP 空层不可选，见 [isCollectable] / [unavailableHint]。
+     */
     fun editableLayers(layers: List<MapLayer>): List<MapLayer> =
-        layers.filter { it.type == LayerType.GEOJSON }
+        layers.filter { it.type == LayerType.GEOJSON || it.type == LayerType.SHP }
+
+    /**
+     * 是否可进入采集态：GEOJSON 恒可（空层首要素定类型）；SHP 仅非空可选
+     * （空层标注「空层 · 块3手绘开放」，不假可用）。
+     */
+    fun isCollectable(layer: MapLayer): Boolean = when (layer.type) {
+        LayerType.GEOJSON -> true
+        LayerType.SHP -> layer.features.isNotEmpty()
+        else -> false
+    }
+
+    /** 不可选原因提示（null = 可选或无提示）。 */
+    fun unavailableHint(layer: MapLayer): String? = when {
+        layer.type == LayerType.SHP && layer.features.isEmpty() -> HINT_SHP_EMPTY
+        else -> null
+    }
 
     /**
      * 采集态工具栏（块1 骨架）。

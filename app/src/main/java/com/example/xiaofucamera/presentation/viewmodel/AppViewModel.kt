@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.xiaofucamera.core.MapLayerColumnizer
+import com.example.xiaofucamera.core.layer.LayerDirectory
+import com.example.xiaofucamera.core.layer.LayerRegistry
+import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.core.MapLayerSpotRing
 import com.example.xiaofucamera.core.PermissionManager
 import com.example.xiaofucamera.core.LayerRemovalRules
@@ -175,6 +178,10 @@ class AppViewModel @Inject constructor(
 
     private val _mapLayers = MutableStateFlow<List<MapLayer>>(emptyList())
     val mapLayers: StateFlow<List<MapLayer>> = _mapLayers.asStateFlow()
+
+    /** 块2a-1：SHP 图层文件存储（JonyMap/data；扫描/新建/改名 sidecar/移除）。 */
+    private val shpLayerStore: ShpLayerStore
+        get() = ShpLayerStore(LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory()))
 
     /**
      * r56b：图层文件是否回退写 v1（默认 false = 写 v2 列式）。
@@ -3235,6 +3242,15 @@ class AppViewModel @Inject constructor(
             runCatching { mapLayerRepository.saveLayers(remaining) }
                 .onFailure { failure -> reportFailure("removeMapLayer", failure) }
 
+            // 块2a-1：SHP 层的数据本体在 JonyMap/data/<图层>/；移除图层即删本层目录
+            // （仅限 dataRoot 直接子目录；照片归档目录仍走下面的空目录清理，不连带删照片）。
+            if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP && !layer.filePath.isNullOrBlank()) {
+                val removed = withContext(Dispatchers.IO) {
+                    runCatching { shpLayerStore.deleteLayer(layer.filePath) }.getOrDefault(false)
+                }
+                Log.i("XC_MapLayer", "移除 SHP 图层「${layer.name}」：数据目录删除=$removed")
+            }
+
             val archive = withContext(Dispatchers.IO) { disposeArchiveDir(layer.name) }
             LayerRemovalRules.notice(archive, LayerRemovalRules.Disposition.ABSENT)?.let { message ->
                 android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG)
@@ -3340,6 +3356,25 @@ class AppViewModel @Inject constructor(
             android.util.Log.w("XC_MapLayer", "重命名被拒绝：$rejection（${layer.name} → $name）")
             return
         }
+        // 块2a-1（R4 拍板 A）：SHP 层改名只改 sidecar 显示名，不迁移目录、不改文件名。
+        if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP && !layer.filePath.isNullOrBlank()) {
+            viewModelScope.launch {
+                val path = layer.filePath ?: return@launch
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { shpLayerStore.renameDisplayName(path, name) }.getOrDefault(false)
+                }
+                if (!ok) {
+                    reportFailure("renameShpLayer")
+                    return@launch
+                }
+                applyMapLayerRename(layer, name)
+            }
+            return
+        }
+        applyMapLayerRename(layer, name)
+    }
+
+    private fun applyMapLayerRename(layer: MapLayer, name: String) {
         spotIdFieldMemory.get(layer.name)?.let {
             spotIdFieldMemory.put(name, it)
             spotIdFieldMemory.remove(layer.name)
@@ -3428,7 +3463,20 @@ class AppViewModel @Inject constructor(
 
     private fun loadMapLayers() {
         viewModelScope.launch {
-            runCatching { mapLayerRepository.loadLayers() }
+            runCatching {
+                val persisted = mapLayerRepository.loadLayers()
+                // 块2a-1（R4 补条 2/5）：2a-1 不建 SQLite，启动扫 JonyMap/data/ 的完整 SHP 层
+                // 并入内存注册表（文件是真相）；半套文件扫描不到 → 不进列表。
+                val scanned = withContext(Dispatchers.IO) {
+                    runCatching { shpLayerStore.scan() }.getOrDefault(emptyList())
+                }.map { LayerRegistry.ScannedRef(it.shpFile.absolutePath, it.sidecar.name) }
+                val merged = LayerRegistry.merge(persisted, scanned)
+                if (merged != persisted) {
+                    runCatching { mapLayerRepository.saveLayers(merged) }
+                        .onFailure { Log.w("XC_MapLayer", "合并扫描图层后保存失败", it) }
+                }
+                merged
+            }
                 // r56b：v1 旧文件读出来是内联 Map，这里补一次列式化（v2 读出来已经是列式，
                 // columnizeAll 幂等直接原样返回）。内存口径因此与 v2 文件一致。
                 .onSuccess { layers ->

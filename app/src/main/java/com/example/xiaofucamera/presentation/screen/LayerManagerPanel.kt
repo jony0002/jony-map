@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.xiaofucamera.core.LayerPanelRules
+import com.example.xiaofucamera.core.layer.LayerDraft
 import com.example.xiaofucamera.core.PhotoLoadSelectorRules
 import com.example.xiaofucamera.data.photomark.PhotoMarkLayerKeys
 import com.example.xiaofucamera.data.spot.VectorLayerPrefs
@@ -164,7 +165,7 @@ fun LayerManagerPanel(
      */
     onPhotoMarkRescan: () -> Unit = { },
     /** 块1（R1）：底部四项——新建（只输名称）/ 导出（非空 GEOJSON）/ 添加（图层库块2a 前占位）。 */
-    onNewLayer: (String) -> Unit = {},
+    onNewLayer: (LayerDraft) -> Unit = {},
     onExportLayer: (MapLayer) -> Unit = {},
     onAddFromLibrary: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -330,6 +331,9 @@ fun LayerManagerPanel(
                                     rows = buildList {
                                         add("类型" to typeName(layer.type))
                                         add("要素总数" to "${layer.features.size}")
+                                        if (layer.type == LayerType.SHP && layer.features.isEmpty()) {
+                                            add("状态" to "空层（块3手绘开放）")
+                                        }
                                         add("图斑 ID 字段" to (layer.idField ?: "未设置"))
                                         val attrCount = com.example.xiaofucamera.core.KmlSpotIdResolver
                                             .fieldNames(layer.features).size

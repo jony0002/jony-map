@@ -1,5 +1,6 @@
 package com.example.xiaofucamera.core
 
+import com.example.xiaofucamera.core.layer.LayerFieldRules
 import com.example.xiaofucamera.domain.model.LayerType
 import com.example.xiaofucamera.domain.model.MapLayer
 
@@ -10,7 +11,7 @@ import com.example.xiaofucamera.domain.model.MapLayer
  * - 四项固定顺序：新建 / 导入 / 添加 / 导出；原右上「+」归导入并移到底部；
  * - 图层库（块2a 落库/缓存）与图层管理器（块1 UI + 语义）分离：本规则只描述管理器入口，
  *   不读写库/缓存（无 SQLite / 文件 IO 依赖）；
- * - 新建：只输名称、不选几何类型（`MapLayer` 无几何类型字段，不改 schema；首要素定类型）；
+ * - 新建（块2a-1 起）：弹 NewLayerDialog（名称 + 点/线/面 + 字段表）→ 空 SHP 文件组 + sidecar；
  * - 导入：复用现有 picker / `VectorImportParser` 链路；
  * - 添加：数据源 = 图层库（块2a 前无库层 → 不可用）；
  * - 导出：目标层必须是非空 GEOJSON（`GeoJson3D.parse` 要求 `features` 非空，空层禁用）。
@@ -31,10 +32,10 @@ object LayerManagerBarRules {
     const val LABEL_ADD = "添加"
     const val LABEL_EXPORT = "导出"
 
-    const val DESC_NEW = "新建空矢量图层（GeoJSON）"
+    const val DESC_NEW = "新建空矢量图层（SHP：点 / 线 / 面）"
     const val DESC_IMPORT = "导入矢量文件（SHP / KMZ / ZIP / GeoJSON 等）"
     const val DESC_ADD = "从图层库添加图层到地图（图层库块2a开放）"
-    const val DESC_EXPORT = "导出目标图层为 GeoJSON（空层不可导出）"
+    const val DESC_EXPORT = "导出目标图层为 GeoJSON（空层不可导出；SHP 导出后置）"
 
     /** 「添加」不可用时的说明（B1-8：块2a 前占位）。 */
     const val HINT_ADD_UNAVAILABLE = "图层库将在块2a开放"
@@ -74,6 +75,7 @@ object LayerManagerBarRules {
     fun validateNewLayerName(raw: String, existing: List<String>): String? {
         val name = raw.trim()
         if (name.isEmpty()) return "请输入图层名称"
+        LayerFieldRules.validateLayerName(name)?.let { return it }
         if (name in existing) return "已有同名图层"
         return null
     }

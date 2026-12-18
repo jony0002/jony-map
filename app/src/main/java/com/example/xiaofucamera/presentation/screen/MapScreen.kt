@@ -67,6 +67,8 @@ import com.example.xiaofucamera.core.FeatureGate
 import com.example.xiaofucamera.core.GeoJsonLayerExporter
 import com.example.xiaofucamera.core.GeoJsonExportNaming
 import com.example.xiaofucamera.core.LayerManagerBarRules
+import com.example.xiaofucamera.core.layer.LayerDirectory
+import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.core.MapBottomBarRules
 import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.core.SelectedFeatureResolver
@@ -2064,7 +2066,7 @@ fun MapScreen(
                     }
                 )
             }
-            // 块1（R1，B1-7）：采集选层栏（只列点/线/面 GEOJSON）
+            // 块1（R1，B1-7）/ 块2a-1（R4 拍板 D）：采集选层栏（GEOJSON + 新建 SHP 层；空 SHP 层置灰提示）
             if (showCollectPicker) {
                 CollectLayerPicker(
                     layers = layers,
@@ -2077,6 +2079,9 @@ fun MapScreen(
                         showCollectPicker = false
                         showLayerPanel = true
                         onPhotoMarkRefresh()
+                    },
+                    onUnavailable = { hint ->
+                        Toast.makeText(context, hint, Toast.LENGTH_SHORT).show()
                     }
                 )
             }
@@ -2091,10 +2096,35 @@ fun MapScreen(
                     vectorWorkBusy = vectorLayerBusy,
                     annotationOverlayEnabled = annotationOverlayEnabled,
                     onDismiss = { showLayerPanel = false },
-                    // 块1（R1，B1-8）：底部四项——新建 / 导出 / 添加占位（导入走 onVectorImportClick）
-                    onNewLayer = { name ->
-                        onLayersChanged(layers + MapLayer(name = name, type = LayerType.GEOJSON))
-                        Toast.makeText(context, "已新建图层「$name」", Toast.LENGTH_SHORT).show()
+                    // 块1（R1，B1-8）/ 块2a-1（R3 拍板）：新建 = 空 SHP 文件组（JonyMap/data/<图层>/ 六件）
+                    // + 立即加入内存注册表；不生成 GeoJSON / SQLite（2a-2 才做缓存）。
+                    onNewLayer = { draft ->
+                        runCatching {
+                            val publicRoot = android.os.Environment.getExternalStorageDirectory()
+                            val dataRoot = LayerDirectory.dataRoot(publicRoot)
+                            LayerDirectory.ensureDir(LayerDirectory.exportRoot(publicRoot))
+                            ShpLayerStore(dataRoot).create(draft)
+                        }.onSuccess { created ->
+                            onLayersChanged(
+                                layers + MapLayer(
+                                    name = created.sidecar.name,
+                                    type = LayerType.SHP,
+                                    filePath = created.shpFile.absolutePath,
+                                    features = emptyList(),
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                "已新建图层「${created.sidecar.name}」（空层，块3手绘开放）",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }.onFailure { e ->
+                            Toast.makeText(
+                                context,
+                                "新建图层失败：${e.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     },
                     onExportLayer = { layer ->
                         val text = runCatching { GeoJsonLayerExporter.export(layer) }
