@@ -49,7 +49,7 @@ object FieldLogFormat {
     const val FOV_PENDING: String = "FOV 校验 待相机初始化（相机绑定后补记）"
 
     /** 运行日志头部块的边界标记（重新解析时据此切段）。 */
-    const val HEADER_BEGIN: String = "# ===== JONY外业相机 运行日志 ====="
+    const val HEADER_BEGIN: String = "# ===== JonyMap 运行日志 ====="
 
     /** `yyyyMMdd`，用于文件名。 */
     fun dayStamp(nowMillis: Long): String =

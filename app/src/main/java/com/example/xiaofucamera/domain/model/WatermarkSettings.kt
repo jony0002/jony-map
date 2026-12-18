@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 data class WatermarkSettings(
     val enabled: Boolean = false,
     val saveOriginalCopy: Boolean = false,
-    val text: String = "JONY外业相机",
+    val text: String = "JonyMap",
     val showCustomText: Boolean = true,
     val showDateTime: Boolean = true,
     val showLocation: Boolean = false,

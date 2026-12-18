@@ -1049,7 +1049,7 @@ class CameraRepositoryImpl @Inject constructor(
         }
         val rule = settings.photoNamingRule
         return when (rule) {
-            PhotoNamingRule.DATE_TIME -> "JONY_" + SimpleDateFormat(
+            PhotoNamingRule.DATE_TIME -> "JonyMap_" + SimpleDateFormat(
                 "yyyy-MM-dd-HH-mm-ss-SSS",
                 Locale.CHINA
             ).format(Date())
@@ -1060,9 +1060,9 @@ class CameraRepositoryImpl @Inject constructor(
         }
     }
 
-    /** 文件夹名：路径最后一段，根路径时为 "JONY"。 */
+    /** 文件夹名：路径最后一段，根路径时为 "JonyMap"。 */
     private fun folderName(folderPath: String): String =
-        folderPath.substringAfterLast('/', "JONY")
+        folderPath.substringAfterLast('/', "JonyMap")
 
     /** MediaStore relative_path。 */
     private fun mediaRelativePath(folderPath: String): String {

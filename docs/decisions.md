@@ -41,3 +41,12 @@
 - **LOCAL=REMOTE=`cc15c750c0a5a041a64d2b7eded419d25677c84f`**（块1 代码头；`git rev-parse HEAD` 与 `git ls-remote origin refs/heads/main` 一致）；随后仅 docs 同步提交再推一次（不改代码），最终 HEAD 以 `D:/work/tem/JonyMap/d001/remote_check.txt` 为准；远端分支仅 `main`，无 tag。
 - 说明：建库页 Hash algorithm 选 **SHA-1**（默认）；上一条对话里的「选 SHA-256」指的是 SSH 主机指纹，不是对象格式。
 - 证据：`D:/work/tem/JonyMap/d001/remote_check.txt`。
+
+### 2.3 2026-12-18 22:05 旧显示名残留清理（块1 内修正）
+- 全仓扫旧名（`JONY外业相机` / `JONY_`），除注释与关于页「旧版目录说明」外清零：
+  - `WatermarkSettings.text` 默认值 `JONY外业相机` → `JonyMap`；
+  - `FieldLogFormat.HEADER_BEGIN` `# ===== JONY外业相机 运行日志 =====` → `# ===== JonyMap 运行日志 =====`；
+  - `CameraRepositoryImpl` 日期时间命名前缀 `JONY_` → `JonyMap_`、根目录兜底 `JONY` → `JonyMap`；`PhotoNamingRule.DATE_TIME` 示例与 `strings.xml settings_naming_datetime_desc` 同步 `JonyMap_`；
+  - `AndroidManifest` `android:label` 两处均引 `@string/app_name`（=JonyMap）；`Theme.JONYCamera` 为内部 style 名（非显示名），未动；`about_photo_dir_note` 保留旧版名（说明旧目录隔离用）。
+- 复核：单测 200 文件 / **1985** 例 / 0 失败 / 0 错误 / 2 skipped；`assembleRelease` 成功；APK `D:/work/tem/JonyMap/d001/JonyMap-1.0.0-block1.apk` 16,031,284 B sha256 `f9bc4d3ee1d0eb4e242a3d3c235d01a5f18a1edc51a65b72fea86fae67cc0845`；dex 抽查 `JonyMap`/`JonyMap_`/`JonyMap 运行日志` 命中，`JONY外业相机`/`JONY_` 0 残留。
+- 模拟器（ttcj_api30 / Android 11）块1 验收进行中，详见 `执行单_块1.md` §9；发现导出 SAF 文件名被系统追加 `.json`（`<图层名>.geojson.json`），待修。

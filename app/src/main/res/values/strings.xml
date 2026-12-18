@@ -72,7 +72,7 @@
     <string name="settings_group_other">其他</string>
     <string name="settings_group_photo">相片设置</string>
     <string name="settings_naming_datetime">日期时间</string>
-    <string name="settings_naming_datetime_desc">JONY_年-月-日-时-分-秒</string>
+    <string name="settings_naming_datetime_desc">JonyMap_年-月-日-时-分-秒</string>
     <string name="settings_naming_folder_letter">文件夹名-字母</string>
     <string name="settings_naming_folder_letter_desc">文件夹名-A, 文件夹名-B, ...</string>
     <string name="settings_naming_folder_number">文件夹名-数字</string>
