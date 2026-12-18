@@ -50,3 +50,10 @@
   - `AndroidManifest` `android:label` 两处均引 `@string/app_name`（=JonyMap）；`Theme.JONYCamera` 为内部 style 名（非显示名），未动；`about_photo_dir_note` 保留旧版名（说明旧目录隔离用）。
 - 复核：单测 200 文件 / **1985** 例 / 0 失败 / 0 错误 / 2 skipped；`assembleRelease` 成功；APK `D:/work/tem/JonyMap/d001/JonyMap-1.0.0-block1.apk` 16,031,284 B sha256 `f9bc4d3ee1d0eb4e242a3d3c235d01a5f18a1edc51a65b72fea86fae67cc0845`；dex 抽查 `JonyMap`/`JonyMap_`/`JonyMap 运行日志` 命中，`JONY外业相机`/`JONY_` 0 残留。
 - 模拟器（ttcj_api30 / Android 11）块1 验收 15 条已过（Splash→地图 / 常驻入口 / 工具面板 / 图层管理四项 / 新建校验 / 采集态 / 导入 / 导出内容 / 相机默认 AR 关 / AR·RTK 专业版提示 / 关于页说明 / 双击返回 / DCIM/JonyMap），详见 `执行单_块1.md` §9；**待真机**：共存、旧包可开、相册 UI 旧照片不可见、真机 Splash；**待修**：导出 SAF 文件名被系统追加 `.json`（`<图层名>.geojson.json`）。
+
+### 2.4 2026-12-18 22:30 R2 拍板 + 块1 关账（导出文件名修复）
+- **用户 22:18 拍板六条**：①导出文件名修复并入块1（`application/geo+json` + `<图层名>.geojson`，系统仍追加 `.json` 则保存后 rename 去重；内容/回读不变）；②先关块1、不单列块1.5 代码，真机 4 项挂账并入块2a 首趟；R2 需求（字段/坐标系/目录）只作块2a 前置纸面不落码；③字段=文本/整数/小数/日期/字典五类（布尔可选）、建层不强制用户字段、系统自动带「名称（文本）」、字典层内静态选项、日期 ISO `yyyy-MM-dd`、系统字段保留名、已有数据禁改类型、改类型/删除后置；④坐标系固定只读展示 `CGCS2000经纬度 EPSG:4490`，内部/导出沿用现有契约不隐式转换，GeoJSON 存 CGCS2000 需明确 `crs` 元数据，38带不重开、投影/配准另立项；⑤目录 `JonyMap/` 下 `data/`、`export/` 外部可见，cache 用 `cacheDir`、logs 用 `filesDir/logs`，照片仍 `DCIM/JonyMap`，cache 不进公共根；⑥再确认旧名 0 残留（关于页旧目录说明除外）。
+- **导出修复落地**：新增 `core/GeoJsonExportNaming`（`MIME_TYPE="application/geo+json"`、`suggestedName`、`isDuplicateJsonSuffix`、`dedupedName`）+ `GeoJsonExportNamingTest` 8 例；`MapScreen` 导出 launcher 改 MIME/建议名 + 保存后按显示名判断并 `DocumentsContract.renameDocument` 去重。单测 **201 文件 / 1993 例 / 0 失败 / 0 错误 / 2 skipped**；模拟器复验导出落 `/sdcard/Download/block1_sample.geojson`（1550 B sha256 `a9aca1f4…3c5c`，与旧导出逐字节一致）；重签 APK 16,031,284 B sha256 `e1d32756…c2ca`。
+- **旧名复核**：`app/src/main` 仅 KDoc 注释与 `about_photo_dir_note` 含旧版名（说明旧目录用），其余 0 残留；`AndroidManifest` label 引 `app_name`（JonyMap）；dex `JONY外业相机`/`JONY_` 0 命中。
+- **块1 关账**：功能项内业+模拟器全过；**真机 4 项挂账**（共存/旧包可开/旧照片不可见/真机 Splash）并入块2a 首趟。
+- **块2a 前置纸面**：`docs/块2a前置_字段模型坐标系目录_纸面方案.md`（目录契约/字段模型/坐标系/最小变更面/单测清单/待确认 A~D），**待确认、不落码**。

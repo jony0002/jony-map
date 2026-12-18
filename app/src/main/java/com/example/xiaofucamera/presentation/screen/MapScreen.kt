@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import android.widget.Toast
 import com.example.xiaofucamera.data.parser.shp.SafShpCopier
 import androidx.compose.foundation.border
@@ -64,6 +65,7 @@ import com.example.xiaofucamera.core.SpotFeatureMapper
 import com.example.xiaofucamera.core.LayerPanelRules
 import com.example.xiaofucamera.core.FeatureGate
 import com.example.xiaofucamera.core.GeoJsonLayerExporter
+import com.example.xiaofucamera.core.GeoJsonExportNaming
 import com.example.xiaofucamera.core.LayerManagerBarRules
 import com.example.xiaofucamera.core.MapBottomBarRules
 import com.example.xiaofucamera.core.MapCollectRules
@@ -279,18 +281,33 @@ fun MapScreen(
         val id = collectTargetId ?: return@LaunchedEffect
         if (layers.none { it.id == id }) collectTargetId = null
     }
-    // 块1（R1，B1-8）：导出 GeoJSON —— 先生成文本，SAF 选落点后写入
+    // 块1（R1，B1-8；R2 拍板 1）：导出 GeoJSON —— 先生成文本，SAF 选落点后写入；
+    // MIME 用 application/geo+json + 建议名 <图层名>.geojson；若系统仍追加 .json，保存后改名去重。
     var pendingExportText by remember { mutableStateOf<String?>(null) }
+    var pendingExportRequestedName by remember { mutableStateOf<String?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument(GeoJsonExportNaming.MIME_TYPE)
     ) { uri ->
         val text = pendingExportText
+        val requestedName = pendingExportRequestedName
         pendingExportText = null
+        pendingExportRequestedName = null
         if (uri == null || text == null) return@rememberLauncherForActivityResult
         runCatching {
             context.contentResolver.openOutputStream(uri)?.use {
                 it.write(text.toByteArray(Charsets.UTF_8))
             } ?: error("无法打开输出流")
+            // R2：系统追加 .json 时改名去重（失败不影响已写入的内容）
+            val actualName = queryDisplayName(context.contentResolver, uri)
+            if (actualName != null && requestedName != null &&
+                GeoJsonExportNaming.isDuplicateJsonSuffix(actualName, requestedName)
+            ) {
+                runCatching {
+                    DocumentsContract.renameDocument(
+                        context.contentResolver, uri, GeoJsonExportNaming.dedupedName(actualName)
+                    )
+                }
+            }
         }.onSuccess {
             Toast.makeText(context, "已导出 GeoJSON", Toast.LENGTH_SHORT).show()
         }.onFailure { e ->
@@ -2088,8 +2105,10 @@ fun MapScreen(
                                 null
                             }
                         if (text != null) {
+                            val suggested = GeoJsonExportNaming.suggestedName(layer.name)
                             pendingExportText = text
-                            exportLauncher.launch("${layer.name}.geojson")
+                            pendingExportRequestedName = suggested
+                            exportLauncher.launch(suggested)
                         }
                     },
                     onAddFromLibrary = {
@@ -2783,3 +2802,14 @@ private fun PhotoMarkDetailDialog(
         }
     )
 }
+
+
+/** R2：查询 SAF 文档显示名（导出后判断系统是否追加了 .json）。 */
+private fun queryDisplayName(
+    resolver: android.content.ContentResolver,
+    uri: Uri
+): String? = runCatching {
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
