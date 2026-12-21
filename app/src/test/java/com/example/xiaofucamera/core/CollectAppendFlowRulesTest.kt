@@ -77,10 +77,50 @@ class CollectAppendFlowRulesTest {
         )
     }
 
+    // A-5b 完成钮值域钉死：任意输入组合只产出退出/拒退两语义，永不产出写回
+    //（d007 验收误报复盘：ui_submit/onAppendFeature 唯一入口在「手绘」钮 Submit 动作；
+    //  本测试以枚举成员集钉死 DoneAction 无写回成员——UI DONE 分支按枚举穷尽 when，
+    //  枚举增成员即编译失败，新增写回语义必须显式过这道门）
+    @Test
+    fun `A-5b 完成钮动作值域不含写回`() {
+        assertEquals(
+            listOf("EXIT", "STOP_DRAWING_AND_EXIT", "BLOCK_UNCOMMITTED"),
+            CollectAppendFlowRules.DoneAction.entries.map { it.name },
+        )
+        for (drawing in listOf(false, true)) {
+            for (n in listOf(-1, 0, 1, 2, 3, 100)) {
+                val action = CollectAppendFlowRules.onDoneClick(drawing, n)
+                assertTrue(
+                    "完成钮出现意外动作 $action (drawing=$drawing n=$n)",
+                    action == CollectAppendFlowRules.DoneAction.EXIT ||
+                        action == CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT ||
+                        action == CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED,
+                )
+            }
+        }
+    }
+
+    // A-5c 写回动作只属于「手绘」钮路径：onDrawToolClick(绘制中且草稿非空)=Submit，
+    // 完成/回退/落点规则均不返回 DrawAction——「只有点手绘提交才写回」（拍板 §7-1）
+    @Test
+    fun `A-5c 写回动作仅手绘钮路径`() {
+        assertEquals(
+            CollectAppendFlowRules.DrawAction.Submit,
+            CollectAppendFlowRules.onDrawToolClick(drawing = true, pointCount = 3),
+        )
+        // 完成钮对同一状态只拒退不写回
+        assertEquals(
+            CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED,
+            CollectAppendFlowRules.onDoneClick(drawing = true, pointCount = 3),
+        )
+        // 拒退提示与「先提交或回退」口径一致（保持采集态，不退出、不写文件）
+        assertEquals("有未提交草稿，请先点手绘提交，或回退/取消", CollectAppendFlowRules.HINT_UNCOMMITTED)
+    }
+
     // A-6 提示文案钉死
     @Test
     fun `A-6 提示文案`() {
-        assertEquals("有未提交草稿，请先提交或回退", CollectAppendFlowRules.HINT_UNCOMMITTED)
+        assertEquals("有未提交草稿，请先点手绘提交，或回退/取消", CollectAppendFlowRules.HINT_UNCOMMITTED)
         assertEquals("点选顶点，再点「手绘」提交", CollectAppendFlowRules.HINT_START_DRAW)
         assertEquals("仅 SHP 数据层支持追加", CollectAppendFlowRules.HINT_ONLY_SHP)
         assertEquals("正在写入，请稍候", CollectAppendFlowRules.HINT_WRITING)

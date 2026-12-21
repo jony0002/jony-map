@@ -12,14 +12,15 @@ import com.example.xiaofucamera.domain.model.GeoCoordinate
  * - 地图落点：点层 1 点（再点替换位置）；线/面逐点追加（相邻完全同点忽略，提交时仍由
  *   [com.example.xiaofucamera.core.geometry.EditGeometryValidator] 兜底拒绝零长度段）；
  * - 「回退」：撤上一顶点（草稿非空才启用）；
- * - 「完成」：有未提交草稿（绘制中且点数 > 0）→ 拒绝退出并提示；空草稿/未绘制 → 退出采集态；
+ * - 「完成」：有未提交草稿（绘制中且点数 > 0）→ 拒绝退出并提示（保持采集态，不写文件）；
+ *   空草稿/未绘制 → 退出采集态；写回入口唯一在「手绘」钮 Submit 动作（拍板 §7-1 复核钉死）。
  * - 写回失败：草稿保留、仍在绘制态（由 UI 按 [AppendFeatureResult] 分支处理）。
  *
  * 纯函数，不依赖 Android / Compose，JVM 单测直接钉。
  */
 object CollectAppendFlowRules {
 
-    const val HINT_UNCOMMITTED = "有未提交草稿，请先提交或回退"
+    const val HINT_UNCOMMITTED = "有未提交草稿，请先点手绘提交，或回退/取消"
     const val HINT_START_DRAW = "点选顶点，再点「手绘」提交"
     const val HINT_ONLY_SHP = "仅 SHP 数据层支持追加"
     const val HINT_WRITING = "正在写入，请稍候"
@@ -42,7 +43,7 @@ object CollectAppendFlowRules {
         /** 绘制中但草稿为空 → 退出绘制并退出采集态。 */
         STOP_DRAWING_AND_EXIT,
 
-        /** 有未提交草稿 → 拒绝退出，提示「有未提交草稿，请先提交或回退」。 */
+        /** 有未提交草稿 → 拒绝退出，提示「有未提交草稿，请先点手绘提交，或回退/取消」。 */
         BLOCK_UNCOMMITTED,
     }
 
