@@ -946,12 +946,16 @@ private fun StatusBarAppearance(route: String?, drawerOpen: Boolean) {
 }
 
 /**
- * SAF 目录选择器打开时的初始位置：`Documents/JonyMap/photos`
- * （ExternalStorageProvider 的 `primary:Documents/JonyMap/photos`，块2a-1 照片归项目路径）。
+ * SAF 目录选择器打开时的初始位置：`{SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT}`
+ * （ExternalStorageProvider 的 `primary:<ACTIVE_RELATIVE_ROOT>` 编码；单点开关随
+ *  [SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT] 派生，2026-12-21 回退后为 `DCIM/JonyMap`）。
  *
  * r36：EMUI 的 sdcardfs 按「包归属」拦第三方 unlink（真机 errno=13 EACCES），
  * `.hwbk` 归图库所有，只能经用户一次性授权的目录走 DocumentsProvider 删除。
  * 授权树取归档根就够——`.hwbk` 与照片同目录。
  */
 private fun hwbkTreeInitialUri(): Uri =
-    Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADocuments%2FJonyMap%2Fphotos")
+    Uri.parse(
+        "content://com.android.externalstorage.documents/document/primary%3A" +
+            com.example.xiaofucamera.core.SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT.replace("/", "%2F")
+    )

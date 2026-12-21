@@ -7,8 +7,12 @@ import java.io.File
  *
  * 写入侧归档结构（单一来源）：
  * ```
- * {公共存储根}/Documents/JonyMap/photos/{layerBase}/{spotId}/{spotId}_{yyyyMMdd_HHmmss_SSS}.jpg
+ * {公共存储根}/{ACTIVE_RELATIVE_ROOT}/{layerBase}/{spotId}/{spotId}_{yyyyMMdd_HHmmss_SSS}.jpg
  * ```
+ * 当前生效根 = `DCIM/JonyMap`（2026-12-21 真机 LYA-AL00 Android 10 实测：MediaStore
+ * `Images` 拒绝 `Documents` 顶级目录——`Primary directory Documents not allowed ...
+ * allowed directories are [DCIM, Pictures]`，MediaStore 插入失败导致照片不落盘；
+ * 按 R4 补条 3 回退纪律切到 [FALLBACK_RELATIVE_ROOT]，待用户拍板）。
  * 无日期子层。API 29+ 经 MediaStore `Images` 插入（`RELATIVE_PATH` = 同形相对路径），
  * API 28- 走 `File` 管线；读取侧属性页按同一推导规则**纯读目录**（File.listFiles）。
  *
@@ -19,17 +23,18 @@ import java.io.File
  */
 object SpotPhotoDirectory {
 
-    /** 项目路径归档根（相对公共存储根）。 */
+    /** 项目路径归档根（相对公共存储根；Android 11+ 经 MediaStore 可写，Android 10 被系统拒绝）。 */
     const val RELATIVE_ROOT = "Documents/JonyMap/photos"
 
-    /** 回退归档根（仅当真机验证相册不可见时切换，见类注释）。 */
+    /** 回退归档根（Android 10 真机 MediaStore 拒绝 Documents 顶级目录时启用，相册/文件管理器均可见）。 */
     const val FALLBACK_RELATIVE_ROOT = "DCIM/JonyMap"
 
     /**
      * 当前生效的归档根（相对公共存储根）。
-     * **单点开关**：回退时只把这一行改成 [FALLBACK_RELATIVE_ROOT]（并回报用户）。
+     * **单点开关**：真机验证回退时只改这一行（2026-12-21 已切到 [FALLBACK_RELATIVE_ROOT]，
+     * 依据：Android 10 MediaStore Images 只允许 [DCIM, Pictures]；回报用户拍板）。
      */
-    const val ACTIVE_RELATIVE_ROOT = RELATIVE_ROOT
+    const val ACTIVE_RELATIVE_ROOT = FALLBACK_RELATIVE_ROOT
 
     /** 展示用根名（UI 兜底标题；路径前缀用 [ACTIVE_RELATIVE_ROOT]）。 */
     const val ROOT_FOLDER = "JonyMap"
@@ -49,10 +54,10 @@ object SpotPhotoDirectory {
     fun activeSegments(): List<String> =
         ACTIVE_RELATIVE_ROOT.split('/').filter { it.isNotBlank() }
 
-    /** 归档根绝对目录：`{publicRoot}/Documents/JonyMap/photos`（回退时随单点开关变化）。 */
+    /** 归档根绝对目录：`{publicRoot}/{ACTIVE_RELATIVE_ROOT}`（随单点开关变化）。 */
     fun photoRoot(publicRoot: File): File = File(publicRoot, ACTIVE_RELATIVE_ROOT)
 
-    /** MediaStore `relative_path` 前缀（含尾斜杠）：`Documents/JonyMap/photos/`。 */
+    /** MediaStore `relative_path` 前缀（含尾斜杠）：`{ACTIVE_RELATIVE_ROOT}/`。 */
     fun mediaRelativePathPrefix(): String = ACTIVE_RELATIVE_ROOT.trim('/') + "/"
 
     /**

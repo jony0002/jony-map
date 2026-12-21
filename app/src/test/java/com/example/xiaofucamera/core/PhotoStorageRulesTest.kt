@@ -16,26 +16,34 @@ class PhotoStorageRulesTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    // P-01 常量
+    // P-01 常量 + P-09 回退已生效（2026-12-21 真机 Android 10：MediaStore Images 拒绝
+    // Primary directory Documents，仅允许 [DCIM, Pictures] → 按 R4 补条 3 切回退根）
     @Test
     fun `P-01 归档根常量与回退常量`() {
         assertEquals("Documents/JonyMap/photos", SpotPhotoDirectory.RELATIVE_ROOT)
         assertEquals("DCIM/JonyMap", SpotPhotoDirectory.FALLBACK_RELATIVE_ROOT)
-        assertEquals(SpotPhotoDirectory.RELATIVE_ROOT, SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT)
-        assertEquals(listOf("Documents", "JonyMap", "photos"), SpotPhotoDirectory.activeSegments())
+        assertEquals(SpotPhotoDirectory.FALLBACK_RELATIVE_ROOT, SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT)
+        assertEquals(listOf("DCIM", "JonyMap"), SpotPhotoDirectory.activeSegments())
     }
 
-    // P-02 spotPhotoDir 以 Documents/JonyMap/photos 为根
+    @Test
+    fun `P-09 回退开关已切到DCIM并保持单源`() {
+        assertEquals(SpotPhotoDirectory.FALLBACK_RELATIVE_ROOT, SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT)
+        assertEquals("DCIM/JonyMap/", SpotPhotoDirectory.mediaRelativePathPrefix())
+        assertTrue(SpotPhotoDirectory.mediaRelativePath("林地/916").startsWith("DCIM/JonyMap/"))
+    }
+
+    // P-02 spotPhotoDir 以生效归档根（回退后 DCIM/JonyMap）为根
     @Test
     fun `P-02 spotPhotoDir 以项目路径为根`() {
         val root = tmp.root
         val dir = SpotPhotoDirectory.spotPhotoDir(root, "林地/916")
         assertEquals(
-            File(root, "Documents/JonyMap/photos/林地/916").absolutePath,
+            File(root, "DCIM/JonyMap/林地/916").absolutePath,
             dir.absolutePath,
         )
         assertEquals(
-            File(root, SpotPhotoDirectory.RELATIVE_ROOT).absolutePath,
+            File(root, SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT).absolutePath,
             SpotPhotoDirectory.photoRoot(root).absolutePath,
         )
     }
@@ -43,22 +51,22 @@ class PhotoStorageRulesTest {
     // P-03 MediaStore relative_path 生成（含尾斜杠）
     @Test
     fun `P-03 MediaStore相对路径与查询前缀同源`() {
-        assertEquals("Documents/JonyMap/photos/", SpotPhotoDirectory.mediaRelativePathPrefix())
+        assertEquals("DCIM/JonyMap/", SpotPhotoDirectory.mediaRelativePathPrefix())
         assertEquals(
-            "Documents/JonyMap/photos/林地/916/",
+            "DCIM/JonyMap/林地/916/",
             SpotPhotoDirectory.mediaRelativePath("林地/916"),
         )
         assertEquals(
-            "Documents/JonyMap/photos/",
+            "DCIM/JonyMap/",
             SpotPhotoDirectory.mediaRelativePath(""),
         )
         // 清洗规则与 spotPhotoDir 一致
         assertEquals(
-            "Documents/JonyMap/photos/a_b/t_x/",
+            "DCIM/JonyMap/a_b/t_x/",
             SpotPhotoDirectory.mediaRelativePath("a*b/t:x"),
         )
         val dir = SpotPhotoDirectory.spotPhotoDir(tmp.root, "林地/916")
-        assertTrue(dir.absolutePath.replace('\\', '/').endsWith("/Documents/JonyMap/photos/林地/916"))
+        assertTrue(dir.absolutePath.replace('\\', '/').endsWith("/DCIM/JonyMap/林地/916"))
     }
 
     // P-04 查询前缀同源（Gallery 用的前缀 = mediaRelativePathPrefix）
@@ -67,7 +75,7 @@ class PhotoStorageRulesTest {
         val prefix = SpotPhotoDirectory.mediaRelativePathPrefix()
         assertTrue(prefix.startsWith(SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT))
         assertEquals(SpotPhotoDirectory.ACTIVE_RELATIVE_ROOT + "/", prefix)
-        assertFalse(prefix.contains("DCIM"))
+        assertFalse(prefix.contains("Documents"))
     }
 
     // P-05 关于页文案指向新路径且保留隔离/不迁移说明
@@ -82,7 +90,8 @@ class PhotoStorageRulesTest {
         val text = file!!.readText(Charsets.UTF_8)
         val line = text.lines().firstOrNull { it.contains("about_photo_dir_note") }
         assertTrue(line != null)
-        assertTrue(line!!.contains("Documents/JonyMap/photos"))
+        assertTrue(line!!.contains("DCIM/JonyMap"))
+        assertFalse(line.contains("Documents/JonyMap"))
         assertTrue(line.contains("JONY外业相机"))
         assertTrue(line.contains("不迁移"))
     }
