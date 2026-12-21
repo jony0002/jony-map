@@ -133,6 +133,7 @@ class ShpLayerImporter(
             featureCount = probe.featureCount,
             crsClass = crsClass,
             nameField = nameField,
+            cpgText = probe.cpgEncoding,
         )
         val meta = classification.toMeta(LayerSidecar.ORIGIN_IMPORTED)
 

@@ -178,3 +178,26 @@
 - **确认③（2a-3 最终状态 + 2a-2/2a-3 合流）**：确认 2a-3 终态 = SHP 导入复制五件套+sidecar 到 `JonyMap/data/<层>/` 并注册 `MapLayer(SHP)`，进图层管理与采集选层；非空可选、空层置灰（`空层 · 块3手绘开放`）、混合/Z·M/非 4490/缺名称只读置灰（`ShpImportRules.classify` + `MapCollectRules.isCollectable`）；2a-2 缓存 `LayerCacheManager` 读同一 `dataRoot`（与 `ShpLayerStore` 共用校验器 `inspect/scan`）并把 `meta` 回填 `MapLayer.shpMeta`；**加载链已合流，块3 基于同一份 `JonyMap/data/<层>/` 文件组，不双份**（写回后 `invalidateLayer`，下次加载指纹重扫，内存刷新走 `ShapefileImporter.build` 同源）。
 - **块3 纸面（先纸面、确认后落码）**：`docs/块3_最小变更面与单测清单_采集手绘追加写回_纸面方案.md`——只做追加 1 条新要素（手绘点/线/面 → 写回 shp/shx/dbf + sidecar `updatedAt`），保留原要素与字段结构；不做选择/顶点/移动/删除/修边/分割/拓扑；约束同几何类型、混合/Z·M/非4490/无法解析只读拒绝、空几何/自相交/点数不足 `EditGeometry` 拒绝、沿用原字段 `NAME/F001…`、UTF-8+cpg、超长按字节拒绝；写回安全=临时目录写全→回读自检（要素+1、原要素不变）→原子替换（目录交换 .bak/.tmp + journal 启动恢复）→失败回滚清临时；`_2/_3` 不覆盖；写前/提交前双检并发；SHP 头/记录、SHX、DBF（recordCount/0x20/填充/尾 0x1A）字节级规则与单测逐项；纸面 §7 列 6 项待确认（交互手势、空层首要素入口、字段默认值、DBF 头日期、cpg/0x1A 边界、面环方向）附推荐。落码批次拟 `d007`。
 - **下一步**：用户确认块3 纸面（尤其 §7 六项）后再落码；旧仓 0.8.16 不碰；2b/RTK/ARCore 不碰。
+
+### 2.12 2026-12-21 块3 拍板落码（d007）+ 验收关账
+
+- **拍板（§7 六项 + 三个写死项，用户 12-21 确认）**：① 交互=地图落点手绘+写回失败保草稿不退采集态；② 空层放开可选/可手绘，置灰只留混合/Z·M/非4490/缺名称/缺cpg；③ 字段=名称自动 F0001 递增（`max(最大F号,已有数)+1` 起步、碰撞忽略大小写递增、按列宽收窄/拒超长），其余空值全空格不弹表单；④ DBF 头日期保留原值只改 recordCount，新记录日期写死旧记录逐字节不变；⑤ 缺 cpg/缺 prj/非 4490/cpg 非 UTF-8 一律只读拒绝不替补不转码，旧 DBF 补 0x1A 只追加尾标；⑥ 面自动闭合+外环顺时针、相邻重合/自接触拒、只追加单外环面、点数/零面积/零长度按 EditGeometry 拒不 buffer(0)。写死：`.bak`+journal 启动恢复（原六件组 md5 不变/半套临时清理/单测注入）；写前+提交前指纹双检（外部改动拒绝写回不覆盖）；写后重建内存层+featureCount+1+invalidateLayer(dir)。
+- **落码**：core（`EditGeometry` 面闭合顺时针/线闭合环拒、`CollectAppendRules` 写前门+名称候选、`CollectAppendFlowRules` 手绘状态机、`ShpImportRules` 空层放开+cpg 门）→ data（`ShpRecordEncoder`/`DbfRecordEncoder`/`ShpLayerAppender` 原子交换+自检+指纹双检+启动恢复、`ShpLayerStore/Importer/LayerCacheManager` recoverPendingSwaps 接入）→ UI（`CollectDraftOverlay` 草稿层、`MapScreen` 手绘流程+提交/回退/完成三态、`AppViewModel.appendFeatureToShp` 重建内存层+invalidateLayer、`AppNavHost` 接线）。**零新第三方依赖；包名/namespace 不动。**
+- **与纸面的差异（如实落账，4 处修复）**：
+  1. `DbfReader.open()` 读头流泄漏（`DbfHeader.read(streamFactory())` 不关）→ Windows 下锁文件导致追加目录改名失败；改 `streamFactory().use { … }`（d007 单测实证）；
+  2. `ShpLayerAppender.isSafeJournal` 自相矛盾（`plain()` 的"不以 . 开头"套在 tmp/bak 上 → 所有合法 journal 判坏、恢复永不执行）；重写守卫：base 禁 `.` 开头，tmp/bak 按设计必须 `.` 开头；
+  3. `append()` 并发恢复竞态（F-07 实证）：第二个调用者的 recoverPendingSwaps 会删掉第一个调用者正在写的 `.tmp` → 改为 inFlight 先占位、锁内恢复；
+  4. `EditGeometry.validateLine` 加线首尾重合检查（JTS isSimple 对闭合环返回 true 会漏拦 → SELF_INTERSECTION「线首尾重合（闭合环），请改用面图层」）；selfCheck 读临时 shp 的流显式关闭（sequence{} 不拥有流）。
+  5. **B3-01 阻塞修复（验收实测）**：`SpotTapOverlay` 挂在 `DisposableEffect(vectorLayers, selectedSpot, …)`（key 不含采集态），闭包捕获挂载时组合的 `onMapTap`；`collecting/collectTargetLayer` 是组合期 val（快照）→ 落点读到旧值恒不进手绘分支。修复=`rememberUpdatedState`（tap 回调始终调最新组合 onMapTap）。教训：**effect 里的 lambda 引用组合期 val 时，凡 key 不覆盖的状态一律 rememberUpdatedState**。
+- **单测**：新增 6 组 48 例（EditGeometryTest E-01~10、CollectAppendFlowRulesTest A-1~8、CollectAppendRulesTest J-01~09、ShpRecordEncoderTest B-01~06、DbfRecordEncoderTest B-08~12、ShpLayerAppenderTest R/F/C/A 15 例）；旧测更新（ShpImportRulesTest 空层放开、MapCollectRulesTest C-04/C-08、CollectMenuRulesTest U-05、ShpLayerImporterTest I-10、MapCollectRulesMetaTest C-10b）。全量 **229 文件 / 2196 例 / 0 失败 / 0 错误 / 2 skipped**（基线 223/2141 → +6 文件 +55 例）。
+- **质量门与出包**：compile → 全量单测 → assembleRelease → zipalign → apksigner（cert `2eec4ccb…8efb6`）→ sha256 `ca2102f7979356e0b4f350d2f2cf403731ffbad9b05d3041653ad6dbef972501`（首包）/ `f250c75427e40c382ab3a6bb0f5a9ef666d10a7f09f2537ffbe83ec69af8d2d3`（B3-01 修复包）→ dex 抽查全 HIT（`dexdump_full.txt`）。
+- **模拟器验收（ttcj_api30；证据 `d007/report_block3.md`）**：
+  - B3-01 PASS：空层手绘首要素 `ui_append_ok feature=1/0+1 name=F0001`，落点被手绘分支消费（点选链不触发），选层栏要素数同步；
+  - B3-02 PASS（23/23）：面层追加 F0003/F0004，PC 独立解析（`b3_02_verify.py`）：旧记录区逐字节不变/头变化仅 fileLength+bbox/新记录闭合顺时针/DBF recordCount+1 头日期保留/新记录全空格字段/无残留。途中：夹具 recordNo 重复被写前门正确拒绝（修数据不修判定器）、SELF_INTERSECTION 正确拒 ×2；
+  - B3-03 PASS：wgs84/zm4490/noname4490 置灰不可选；非 SHP 目标 `HINT_ONLY_SHP` 无设备负样本（7 层全 SHP），分支为 UI 直译不构成缺口；
+  - B3-04：设备级无法在 446~667ms 写入窗口注入指纹后改动（input 延迟 >450ms）；门由 F-02 单测钉死（afterWrite hook 同窗口注入 → FILE_CHANGED 不覆盖）；设备实证 touch 改 mtime **不误拦**后续追加；
+  - B3-05 PASS：崩溃残留两形态（base 在位→清残留 / base 缺失→bak 回滚）日志命中、残留全清、数据完好；
+  - B3-06 PASS：追加即 `失效缓存：empty4490`；重启「复用 5/重扫 2」重扫恰为两个被追加层；再重启「复用 7/重扫 0」。
+  - 收尾：data 基线 42/42 md5 一致（`md5_final_check.txt`）；模拟器已关。
+- **下一步**：真机趟（块3 全流程按模拟器口径）；块4（选择/顶点/删除等编辑）不排期不预研；旧仓 0.8.16 不碰。
+- 证据：`D:/work/tem/JonyMap/d007/`（report_block3.md、final_gate.log、unit_test_counts_fix1.txt、apk_sha256_fix1.txt、compile_fix1/test_build_fix1.log、dexdump_full.txt、b3_02_verify.py+result、md5_*、dump_*、截图）。

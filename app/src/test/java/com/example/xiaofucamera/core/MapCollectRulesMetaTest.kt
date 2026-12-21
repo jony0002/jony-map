@@ -54,6 +54,15 @@ class MapCollectRulesMetaTest {
         assertEquals(0, MapCollectRules.featureCountOf(layer))
     }
 
+    // C-10b（块3 拍板 ②）：空层 meta collectable=true（其余门全过）→ 可选可手绘
+    @Test
+    fun `C-10b 空层meta放开后可选`() {
+        val layer = shp("空层", meta(count = 0, collectable = true))
+        assertTrue(MapCollectRules.isCollectable(layer))
+        assertNull(MapCollectRules.unavailableHint(layer))
+        assertEquals(0, MapCollectRules.featureCountOf(layer))
+    }
+
     @Test
     fun `C-11 非4490只读_不可进入采集`() {
         val layer = shp("wgs84", meta(collectable = false, reason = ShpImportRules.HINT_CRS_NOT_4490))

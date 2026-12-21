@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,8 +72,10 @@ import com.example.xiaofucamera.core.LayerManagerBarRules
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.data.layer.ShpLayerImporter
+import com.example.xiaofucamera.core.CollectAppendFlowRules
 import com.example.xiaofucamera.core.CollectMenuRules
 import com.example.xiaofucamera.core.MapBottomBarRules
+import com.example.xiaofucamera.core.layer.AppendFeatureResult
 import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.core.SelectedFeatureResolver
 import com.example.xiaofucamera.core.symbol.SymbolLegend
@@ -81,6 +84,7 @@ import com.example.xiaofucamera.data.parser.VectorImportParser
 import com.example.xiaofucamera.data.parser.VectorImportResult
 import com.example.xiaofucamera.domain.model.AppSettings
 import com.example.xiaofucamera.domain.model.FeatureType
+import com.example.xiaofucamera.domain.model.GeoCoordinate
 import com.example.xiaofucamera.domain.model.GeoFix
 import com.example.xiaofucamera.domain.model.LayerType
 import com.example.xiaofucamera.domain.model.MapBaseLayer
@@ -244,6 +248,18 @@ fun MapScreen(
     onOpenSettings: () -> Unit = {},
     /** 块1（R1）：工具面板「关于」复用现有关于页。 */
     onOpenAbout: () -> Unit = {},
+    /**
+     * 块3：手绘追加写回（IO/重建/缓存由 AppViewModel 承担；结果在主线程回调）。
+     * 默认 no-op 保旧调用点：回调 Rejected 提示写回不可用，草稿保留。
+     */
+    onAppendFeature: (
+        layer: MapLayer,
+        type: FeatureType,
+        points: List<GeoCoordinate>,
+        onResult: (AppendFeatureResult) -> Unit
+    ) -> Unit = { _, _, _, onResult ->
+        onResult(AppendFeatureResult.Rejected("NOT_AVAILABLE", "写回不可用"))
+    },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -285,6 +301,14 @@ fun MapScreen(
     LaunchedEffect(collectTargetId, layers) {
         val id = collectTargetId ?: return@LaunchedEffect
         if (layers.none { it.id == id }) collectTargetId = null
+    }
+    // 块3：手绘草稿（绘制态 + 已落顶点）；切换/退出目标层即清空，避免串层
+    var drawMode by remember { mutableStateOf(false) }
+    var draftPoints by remember { mutableStateOf<List<GeoCoordinate>>(emptyList()) }
+    var appendBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(collectTargetId) {
+        drawMode = false
+        draftPoints = emptyList()
     }
     // 块2a-3：采集态只读展示目标 SHP 层（被隐藏时强制可见，退出恢复原显隐）
     var preCollectHiddenLayer by remember { mutableStateOf<String?>(null) }
@@ -1675,6 +1699,22 @@ fun MapScreen(
     var lastSilentTapToastAt by remember { mutableLongStateOf(0L) }
 
     fun onMapTap(latitude: Double, longitude: Double) {
+        // 块3：手绘落点优先消费点击（不触发点选/清选）；点/线/面规则见 CollectAppendFlowRules
+        if (collecting && drawMode) {
+            val target = collectTargetLayer
+            if (target != null && target.type == LayerType.SHP) {
+                if (appendBusy) {
+                    Toast.makeText(context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                draftPoints = CollectAppendFlowRules.onTap(
+                    true, draftPoints, type, GeoCoordinate(latitude, longitude)
+                )
+                mapView.invalidate()
+                return
+            }
+        }
         if (tapBusy) return
         if (vectorLayerBusy) {
             // 修 2：恢复/重建窗口点选不再静默丢弃，节流提示
@@ -1879,6 +1919,12 @@ fun MapScreen(
         latitude = spotAnchor?.first
     )
 
+    // 块3修复：SpotTapOverlay 挂在下方 DisposableEffect（key 只含图层/选中态，不含采集态），
+    // 闭包捕获的是挂载那次组合的 onMapTap 实例；collecting/collectTargetLayer 是组合期 val
+    // （快照值），进采集态后 effect 不重跑 → 手绘分支读到旧值恒不消费（B3-01 阻塞根因）。
+    // rememberUpdatedState：每次重组刷新引用，tap 回调始终调用最新组合的 onMapTap。
+    val currentOnMapTap by rememberUpdatedState { lat: Double, lon: Double -> onMapTap(lat, lon) }
+
     // v0.2 SHP 直读图层：视口驱动渲染（大文件不建要素级 overlay）
     // + R1 选中高亮（selectedSpot 变化即重建 overlay，选中要素青色压顶）
     // + R1 点选手势 overlay（插到列表最前 = 事件派发最后：照片标记优先消费）
@@ -1906,10 +1952,22 @@ fun MapScreen(
         annotationTilesOverlay?.let { ov ->
             if (ov !in mapView.overlays) mapView.overlays.add(ov)
         }
-        mapView.overlays.add(0, SpotTapOverlay { lat, lon -> onMapTap(lat, lon) })
+        mapView.overlays.add(0, SpotTapOverlay { lat, lon -> currentOnMapTap(lat, lon) })
         android.util.Log.i(
             "XC_SpotTap", "地图页 overlay 挂载：总数=${mapView.overlays.size}"
         )
+        mapView.invalidate()
+        onDispose { }
+    }
+
+    // 块3：手绘草稿预览层（只画不拦手势；绘制态才显示）
+    val draftOverlay = remember { CollectDraftOverlay(context) }
+    DisposableEffect(collecting, drawMode, draftPoints, collectTargetLayer) {
+        draftOverlay.points = if (collecting && drawMode) draftPoints else emptyList()
+        draftOverlay.geometryType = collectTargetLayer?.shpMeta?.geometryType ?: FeatureType.POINT
+        if (draftOverlay !in mapView.overlays) {
+            mapView.overlays.add(0, draftOverlay)
+        }
         mapView.invalidate()
         onDispose { }
     }
@@ -2129,18 +2187,87 @@ fun MapScreen(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             } else {
-                // 块2a-3（拍板 F）：采集态左下竖排 5 钮菜单（底栏整条工具栏不再出现）
+                // 块2a-3（拍板 F）/ 块3（拍板 ①）：采集态左下竖排 5 钮菜单
                 CollectMenu(
                     targetLayerName = collectTargetLayer?.name,
-                    tools = CollectMenuRules.menu(hasUndoableDraft = false),
+                    tools = CollectMenuRules.menu(
+                        hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints)
+                    ),
                     onTool = { toolId ->
+                        val target = collectTargetLayer
                         when (toolId) {
-                            MapCollectRules.CollectToolId.DRAW ->
-                                Toast.makeText(
-                                    context,
-                                    MapCollectRules.HINT_DRAW_PLACEHOLDER,
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                            MapCollectRules.CollectToolId.DRAW -> {
+                                if (target == null || target.type != LayerType.SHP) {
+                                    Toast.makeText(
+                                        context, CollectAppendFlowRules.HINT_ONLY_SHP, Toast.LENGTH_SHORT
+                                    ).show()
+                                } else if (appendBusy) {
+                                    Toast.makeText(
+                                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    when (CollectAppendFlowRules.onDrawToolClick(drawMode, draftPoints.size)) {
+                                        CollectAppendFlowRules.DrawAction.Start -> {
+                                            drawMode = true
+                                            draftPoints = emptyList()
+                                            mapView.invalidate()
+                                            android.util.Log.i(
+                                                "XC_Append",
+                                                "ui_draw_start layer=${target.name} type=${target.shpMeta?.geometryType}"
+                                            )
+                                            Toast.makeText(
+                                                context, CollectAppendFlowRules.HINT_START_DRAW, Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        CollectAppendFlowRules.DrawAction.StopNoWrite -> {
+                                            drawMode = false
+                                            draftPoints = emptyList()
+                                            mapView.invalidate()
+                                        }
+                                        CollectAppendFlowRules.DrawAction.Submit -> {
+                                            val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                                            val submitting = draftPoints
+                                            appendBusy = true
+                                            android.util.Log.i(
+                                                "XC_Append",
+                                                "ui_submit layer=${target.name} type=$type points=${submitting.size}"
+                                            )
+                                            Toast.makeText(
+                                                context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
+                                            ).show()
+                                            onAppendFeature(target, type, submitting) { result ->
+                                                appendBusy = false
+                                                when (result) {
+                                                    is AppendFeatureResult.Appended -> {
+                                                        drawMode = false
+                                                        draftPoints = emptyList()
+                                                        mapView.invalidate()
+                                                        android.util.Log.i(
+                                                            "XC_Append",
+                                                            "ui_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
+                                                        )
+                                                        Toast.makeText(
+                                                            context,
+                                                            CollectAppendFlowRules.submitHint(result.featureCount),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                    is AppendFeatureResult.Rejected -> {
+                                                        // 写回失败：保留草稿并提示，不退出采集态/绘制态
+                                                        android.util.Log.w(
+                                                            "XC_Append",
+                                                            "ui_append_rejected layer=${target.name} code=${result.code} reason=${result.message}"
+                                                        )
+                                                        Toast.makeText(
+                                                            context, result.message, Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             MapCollectRules.CollectToolId.TRACK ->
                                 Toast.makeText(
                                     context,
@@ -2148,8 +2275,33 @@ fun MapScreen(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             MapCollectRules.CollectToolId.CENTER -> locateToMyPosition()
-                            MapCollectRules.CollectToolId.BACK -> Unit // 块1/2a-3 无草稿，恒禁用
-                            MapCollectRules.CollectToolId.DONE -> collectTargetId = null
+                            MapCollectRules.CollectToolId.BACK -> {
+                                if (!appendBusy) {
+                                    draftPoints = CollectAppendFlowRules.onBack(drawMode, draftPoints)
+                                    mapView.invalidate()
+                                }
+                            }
+                            MapCollectRules.CollectToolId.DONE -> {
+                                if (appendBusy) {
+                                    Toast.makeText(
+                                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    when (CollectAppendFlowRules.onDoneClick(drawMode, draftPoints.size)) {
+                                        CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED ->
+                                            Toast.makeText(
+                                                context, CollectAppendFlowRules.HINT_UNCOMMITTED, Toast.LENGTH_SHORT
+                                            ).show()
+                                        CollectAppendFlowRules.DoneAction.EXIT -> collectTargetId = null
+                                        CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT -> {
+                                            drawMode = false
+                                            draftPoints = emptyList()
+                                            mapView.invalidate()
+                                            collectTargetId = null
+                                        }
+                                    }
+                                }
+                            }
                         }
                     },
                     modifier = Modifier

@@ -90,17 +90,15 @@ class MapCollectRulesTest {
         )
     }
 
-    // C-04：手绘/轨迹占位可点且带「块3开放」提示（不落点）
+    // C-04（块3 更新）：手绘已接活（无占位提示），轨迹仍占位「块3开放」
     @Test
-    fun `C-04 手绘与轨迹为块3占位提示`() {
+    fun `C-04 手绘已接活_轨迹仍占位块3开放`() {
         val tools = MapCollectRules.toolbar()
         val draw = tools.first { it.id == MapCollectRules.CollectToolId.DRAW }
         val track = tools.first { it.id == MapCollectRules.CollectToolId.TRACK }
         assertTrue(draw.enabled)
         assertTrue(track.enabled)
-        assertEquals("块3开放", draw.placeholderHint)
-        assertEquals("块3开放", track.placeholderHint)
-        assertEquals(MapCollectRules.HINT_DRAW_PLACEHOLDER, draw.placeholderHint)
+        assertNull(draw.placeholderHint)
         assertEquals(MapCollectRules.HINT_TRACK_PLACEHOLDER, track.placeholderHint)
     }
 
@@ -136,14 +134,14 @@ class MapCollectRulesTest {
         assertEquals("去图层管理", MapCollectRules.GO_LAYER_MANAGER)
     }
 
-    // C-08：工具栏 id 唯一，提示只在手绘/轨迹出现
+    // C-08：工具栏 id 唯一，占位提示只在轨迹出现（块3 手绘已接活）
     @Test
-    fun `C-08 工具栏 id 唯一且占位提示只在手绘轨迹`() {
+    fun `C-08 工具栏 id 唯一且占位提示只在轨迹`() {
         val tools = MapCollectRules.toolbar()
         assertEquals(tools.map { it.id }.distinct(), tools.map { it.id })
         val hinted = tools.filter { it.placeholderHint != null }.map { it.id }
         assertEquals(
-            listOf(MapCollectRules.CollectToolId.DRAW, MapCollectRules.CollectToolId.TRACK),
+            listOf(MapCollectRules.CollectToolId.TRACK),
             hinted
         )
         assertNotNull(tools.first { it.id == MapCollectRules.CollectToolId.CENTER })

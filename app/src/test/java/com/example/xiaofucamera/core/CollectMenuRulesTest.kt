@@ -39,13 +39,13 @@ class CollectMenuRulesTest {
     }
 
     @Test
-    fun `U-05 手绘轨迹仍占位块3开放_回退空草稿禁用_完成可点`() {
+    fun `U-05 手绘已接活_轨迹仍占位块3开放_回退空草稿禁用_完成可点`() {
         val tools = CollectMenuRules.menu(hasUndoableDraft = false)
         val draw = tools.first { it.id == MapCollectRules.CollectToolId.DRAW }
         val track = tools.first { it.id == MapCollectRules.CollectToolId.TRACK }
         val back = tools.first { it.id == MapCollectRules.CollectToolId.BACK }
         val done = tools.first { it.id == MapCollectRules.CollectToolId.DONE }
-        assertEquals("块3开放", draw.placeholderHint)
+        assertNull(draw.placeholderHint)
         assertEquals("块3开放", track.placeholderHint)
         assertFalse(back.enabled)
         assertTrue(done.enabled)

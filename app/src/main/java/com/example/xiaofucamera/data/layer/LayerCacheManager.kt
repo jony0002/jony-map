@@ -76,6 +76,8 @@ class LayerCacheManager(
             )
         }
 
+        // 块3：加载前先做目录交换残留恢复（幂等；半套 .tmp 清理 / 崩溃中的 .bak 回滚）
+        ShpLayerAppender.recoverPendingSwaps(dataRoot)
         val disk = enumerateDisk()
         val diskByDir = disk.associateBy { it.dirName }
         var backend: LayerCacheBackend? = null

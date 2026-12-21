@@ -5,9 +5,13 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.xiaofucamera.core.MapLayerColumnizer
+import com.example.xiaofucamera.core.geometry.EditGeometry
+import com.example.xiaofucamera.core.geometry.EditGeometryCode
+import com.example.xiaofucamera.core.layer.AppendFeatureResult
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.core.layer.LayerRegistry
 import com.example.xiaofucamera.data.layer.LayerCacheManager
+import com.example.xiaofucamera.data.layer.ShpLayerAppender
 import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.core.MapLayerSpotRing
 import com.example.xiaofucamera.core.PermissionManager
@@ -49,6 +53,7 @@ import com.example.xiaofucamera.data.spot.SpotHitTester
 import com.example.xiaofucamera.domain.model.ARLayerSettings
 import com.example.xiaofucamera.domain.model.AppSettings
 import com.example.xiaofucamera.domain.model.AutoSubfolderSettings
+import com.example.xiaofucamera.domain.model.FeatureType
 import com.example.xiaofucamera.domain.model.FolderNode
 import com.example.xiaofucamera.domain.model.GalleryViewMode
 import com.example.xiaofucamera.domain.model.GeoCoordinate
@@ -3241,6 +3246,118 @@ class AppViewModel @Inject constructor(
         filter { it.type == com.example.xiaofucamera.domain.model.LayerType.SHP }
             .mapNotNull { layer -> layer.filePath?.let { File(it).parentFile?.name } }
             .toSet()
+
+    /**
+     * 块3：手绘追加 1 条要素到 SHP 数据层（2026-12-21 拍板）。
+     *
+     * 链路：IO 调 [ShpLayerAppender.append]（原子交换 + 自检 + 回读）→ 成功则
+     * 1) 重建内存层（与启动恢复同一条 [ShapefileImporter.build] 链，新要素立即上屏/可点选）；
+     * 2) `shpMeta.featureCount = 新要素数` 并保存（走 [updateMapLayers] 统一入口）；
+     * 3) 显式 `invalidateLayer(dir)`（同层目录集合未变，updateMapLayers 的 diff 触达不到本层）。
+     * 失败只回调原因（草稿保留由 UI 决定），不碰任何文件。结果在主线程回调。
+     */
+    fun appendFeatureToShp(
+        layer: MapLayer,
+        type: FeatureType,
+        points: List<GeoCoordinate>,
+        onResult: (AppendFeatureResult) -> Unit,
+    ) {
+        val path = layer.filePath
+        val dirName = path?.let { File(it).parentFile?.name }
+        if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
+            onResult(AppendFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "图层文件路径缺失（只读）"))
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+                    ShpLayerAppender(dataRoot).append(dirName, type, points)
+                }.getOrElse { e ->
+                    ShpLayerAppender.Outcome.Rejected(
+                        EditGeometry(
+                            EditGeometryCode.IO_ERROR,
+                            "写入失败：${e.message ?: e.javaClass.simpleName}"
+                        )
+                    )
+                }
+            }
+            when (outcome) {
+                is ShpLayerAppender.Outcome.Rejected -> {
+                    android.util.Log.w(
+                        "XC_Append",
+                        "追加失败 layer=${layer.name} code=${outcome.error.code} reason=${outcome.error.message}"
+                    )
+                    onResult(AppendFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
+                }
+                is ShpLayerAppender.Outcome.Appended -> {
+                    // 写后重建内存层：几何/属性从磁盘回读（追加在末尾，旧要素下标不变，选中关系不失效）
+                    val rebuilt = vectorWorkMutex.withLock {
+                        _vectorWorkBusy.update { true }
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
+                                    File(path),
+                                    layer.shpMeta?.nameField ?: layer.idField,
+                                )
+                                if (built.layerName == layer.name) built else VectorSpotLayer(
+                                    layerName = layer.name,
+                                    sourceName = built.sourceName,
+                                    idField = built.idField,
+                                    spotIds = built.spotIds,
+                                    rawSpotIds = built.rawSpotIds,
+                                    store = built.store,
+                                    dbfEncoding = built.dbfEncoding,
+                                )
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w(
+                                "XC_Append",
+                                "追加后重建内存层失败「${layer.name}」：${e.message}（磁盘已写入，重启可恢复）"
+                            )
+                            null
+                        } finally {
+                            _vectorWorkBusy.update { false }
+                        }
+                    }
+                    if (rebuilt != null) {
+                        val existing = spotRepository.vectorLayers.value.firstOrNull {
+                            it.layerName == layer.name || it.store.shpPath == path
+                        }
+                        runCatching {
+                            if (existing != null && existing.layerName != rebuilt.layerName) {
+                                spotRepository.removeVectorLayer(existing.layerName)
+                            }
+                            spotRepository.importVectorLayer(rebuilt)
+                        }.onFailure {
+                            android.util.Log.w("XC_Append", "追加后替换运行时图层失败：${it.message}")
+                        }
+                    }
+                    // featureCount+1 + 保存（同层走统一入口；目录集合未变 → 显式失效缓存）
+                    val updated = _mapLayers.value.map { l ->
+                        if (l.id == layer.id && l.shpMeta != null) {
+                            l.copy(shpMeta = l.shpMeta.copy(featureCount = outcome.featureCount))
+                        } else {
+                            l
+                        }
+                    }
+                    updateMapLayers(updated)
+                    withContext(Dispatchers.IO) {
+                        runCatching { layerCacheManager().invalidateLayer(outcome.dirName) }
+                            .onFailure {
+                                android.util.Log.w("XC_Append", "追加后缓存失效失败：${it.message}")
+                            }
+                    }
+                    android.util.Log.i(
+                        "XC_Append",
+                        "追加后刷新 layer=${layer.name} featureCount=${outcome.featureCount} " +
+                            "name=${outcome.nameValue} rebuilt=${rebuilt != null}"
+                    )
+                    onResult(AppendFeatureResult.Appended(outcome.featureCount, outcome.nameValue))
+                }
+            }
+        }
+    }
 
     /**
      * 移除图层（r54）：配置记录与归档目录一起收。

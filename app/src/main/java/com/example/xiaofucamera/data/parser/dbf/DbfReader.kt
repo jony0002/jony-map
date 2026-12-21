@@ -112,7 +112,10 @@ class DbfReader private constructor(
          * @param cpgText 同名 .cpg 文件内容（null = 不存在；编码链随 LDID 走）。
          */
         fun open(streamFactory: () -> InputStream, cpgText: String? = null): DbfReader {
-            val header = DbfHeader.read(streamFactory())
+            // 块3（12-21）：读头流必须显式关闭——此前 streamFactory() 的流交给
+            // DbfHeader.read 后无人 close，Windows 下句柄不释放会锁住文件，
+            // 直接导致「追加后目录改名/删除失败」（d007 单测实证）。
+            val header = streamFactory().use { DbfHeader.read(it) }
             return DbfReader(header, streamFactory, cpgText)
         }
     }

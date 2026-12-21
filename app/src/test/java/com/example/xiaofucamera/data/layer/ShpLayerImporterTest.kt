@@ -200,7 +200,7 @@ class ShpLayerImporterTest {
     }
 
     @Test
-    fun `I-10 空SHP导入注册为空层_置灰提示`() {
+    fun `I-10 空SHP导入_块3放开可选_缺cpg只读`() {
         val root = tmp.newFolder("data_empty")
         val src = source(
             "s_empty",
@@ -209,9 +209,34 @@ class ShpLayerImporterTest {
         )
         val imported = importer(root).import(src) as ShpLayerImporter.Outcome.Imported
         assertEquals(0, imported.meta.featureCount)
-        assertFalse(imported.meta.collectable)
-        assertEquals(ShpImportRules.HINT_SHP_EMPTY, imported.meta.blockReason)
+        // 块3 拍板 ②：空层（4490 + NAME + cpg=UTF-8 + 单一 2D）→ 可选可手绘首要素
+        assertTrue(imported.meta.collectable)
+        assertNull(imported.meta.blockReason)
         assertTrue(ShpLayerStore(root) { fixedNow }.scan().isNotEmpty())
+
+        // 块3 拍板 ⑤：空层缺 cpg 同样只读拒绝（不替补）
+        val root2 = tmp.newFolder("data_empty_nocpg")
+        val src2 = source(
+            "s_empty2",
+            points = emptyList(),
+            cpg = null,
+            dbf = ShpTestFiles.DbfSpec(defaultDbf.fields, emptyList()),
+        )
+        val imported2 = importer(root2).import(src2) as ShpLayerImporter.Outcome.Imported
+        assertFalse(imported2.meta.collectable)
+        assertEquals(ShpImportRules.HINT_CPG_MISSING, imported2.meta.blockReason)
+
+        // 非 cpg 样式（声明 GBK）同样只读
+        val root3 = tmp.newFolder("data_empty_gbk")
+        val src3 = source(
+            "s_empty3",
+            points = emptyList(),
+            cpg = "GBK",
+            dbf = ShpTestFiles.DbfSpec(defaultDbf.fields, emptyList()),
+        )
+        val imported3 = importer(root3).import(src3) as ShpLayerImporter.Outcome.Imported
+        assertFalse(imported3.meta.collectable)
+        assertEquals(ShpImportRules.HINT_CPG_NOT_UTF8, imported3.meta.blockReason)
     }
 
     @Test

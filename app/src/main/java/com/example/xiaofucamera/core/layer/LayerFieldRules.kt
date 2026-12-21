@@ -382,7 +382,7 @@ object LayerFieldRules {
                     text.toByteArray(Charsets.US_ASCII).copyInto(record, start)
                 }
                 LayerFieldType.DATE -> {
-                    val text = raw?.replace("-", "") ?: " ".repeat(8)
+                    val text = raw?.replace("-", "") ?: " ".repeat(length)
                     text.toByteArray(Charsets.US_ASCII).copyInto(record, offset)
                 }
                 LayerFieldType.BOOLEAN -> {

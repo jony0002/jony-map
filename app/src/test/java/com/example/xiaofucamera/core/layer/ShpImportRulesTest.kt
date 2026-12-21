@@ -129,17 +129,28 @@ class ShpImportRulesTest {
     }
 
     @Test
-    fun `分类_空层_混合_ZM_非4490_缺名称`() {
+    fun `分类_空层放开_混合_ZM_非4490_缺名称_缺cpg`() {
         val ok = ShpImportRules.classify(
             shapeType = 5, recordShapeTypes = setOf(5), featureCount = 3,
-            crsClass = LayerCrsRules.CrsClass.EPSG_4490, nameField = "NAME"
+            crsClass = LayerCrsRules.CrsClass.EPSG_4490, nameField = "NAME", cpgText = "UTF-8"
         )
         assertTrue(ok.collectable)
         assertNull(ok.blockReason)
 
-        val empty = ok.copyPrototype(featureCount = 0)
-        assertFalse(empty.collectable)
-        assertEquals(ShpImportRules.HINT_SHP_EMPTY, empty.blockReason)
+        // 块3 拍板 ②：空层放开——其余门全过即可选（手绘追加首要素）
+        val empty = ok.copyPrototype(featureCount = 0, recordShapeTypes = emptySet())
+        assertTrue(empty.collectable)
+        assertNull(empty.blockReason)
+        assertTrue(empty.homogeneous2D)
+
+        // 空层仍受几何/坐标系/名称/cpg 门约束
+        val emptyZm = ok.copyPrototype(featureCount = 0, shapeType = 15, recordShapeTypes = emptySet())
+        assertFalse(emptyZm.collectable)
+        assertEquals(ShpImportRules.HINT_GEOM_ZM, emptyZm.blockReason)
+
+        val emptyUnsupported = ok.copyPrototype(featureCount = 0, shapeType = 8, recordShapeTypes = emptySet())
+        assertFalse(emptyUnsupported.collectable)
+        assertEquals(ShpImportRules.HINT_GEOM_MIXED, emptyUnsupported.blockReason)
 
         val not4490 = ok.copyPrototype(crsClass = LayerCrsRules.CrsClass.NOT_4490)
         assertEquals(ShpImportRules.HINT_CRS_NOT_4490, not4490.blockReason)
@@ -161,6 +172,19 @@ class ShpImportRulesTest {
         val nullMixed = ok.copyPrototype(recordShapeTypes = setOf(0, 5))
         assertEquals(ShpImportRules.HINT_GEOM_MIXED, nullMixed.blockReason)
 
+        // 块3 拍板 ⑤：缺 cpg / 非 UTF-8 只读拒绝（不替补、不转码）
+        val cpgMissing = ok.copyPrototype(cpgText = null)
+        assertFalse(cpgMissing.collectable)
+        assertEquals(ShpImportRules.HINT_CPG_MISSING, cpgMissing.blockReason)
+
+        val cpgNotUtf8 = ok.copyPrototype(cpgText = "GBK")
+        assertFalse(cpgNotUtf8.collectable)
+        assertEquals(ShpImportRules.HINT_CPG_NOT_UTF8, cpgNotUtf8.blockReason)
+
+        val cpgUtf8NoDash = ok.copyPrototype(cpgText = "utf8")
+        assertTrue(cpgUtf8NoDash.collectable)
+        assertNull(cpgUtf8NoDash.blockReason)
+
         val meta: ShpLayerMeta = ok.toMeta(LayerSidecar.ORIGIN_IMPORTED)
         assertEquals(3, meta.featureCount)
         assertEquals("EPSG:4490", meta.crsClass)
@@ -174,11 +198,13 @@ class ShpImportRulesTest {
         featureCount: Int = this.featureCount,
         crsClass: LayerCrsRules.CrsClass = this.crsClass,
         nameField: String? = this.nameField,
+        cpgText: String? = "UTF-8",
     ): ShpImportRules.ImportClassification = ShpImportRules.classify(
         shapeType = shapeType,
         recordShapeTypes = recordShapeTypes,
         featureCount = featureCount,
         crsClass = crsClass,
         nameField = nameField,
+        cpgText = cpgText,
     )
 }

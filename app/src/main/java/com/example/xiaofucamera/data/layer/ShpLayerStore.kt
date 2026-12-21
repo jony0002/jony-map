@@ -47,6 +47,8 @@ class ShpLayerStore(
     /** 扫描 dataRoot：返回按目录名排序的完整有效图层；dataRoot 不存在返回空列表。 */
     fun scan(): List<ScannedLayer> {
         if (!dataRoot.isDirectory) return emptyList()
+        // 块3：扫描前先做一次启动恢复（残留 .tmp/.bak/journal 清理或回滚；幂等）
+        ShpLayerAppender.recoverPendingSwaps(dataRoot)
         val children = dataRoot.listFiles() ?: return emptyList()
         return children.filter { it.isDirectory }
             .filterNot { it.name.startsWith(".") || it.name.startsWith(LayerFileNaming.TEMP_DIR_PREFIX) }
@@ -104,6 +106,7 @@ class ShpLayerStore(
             featureCount = probe.featureCount,
             crsClass = crsClass,
             nameField = nameField,
+            cpgText = probe.cpgEncoding,
         )
         val meta = classification.toMeta(sidecar.origin)
         return ScannedLayer(dirName, dir, shpFile, sidecar, probe.featureCount, crs, meta)

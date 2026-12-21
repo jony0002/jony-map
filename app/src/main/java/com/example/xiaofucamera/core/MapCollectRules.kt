@@ -10,11 +10,12 @@ import com.example.xiaofucamera.domain.model.MapLayer
  * - 底栏常驻「采集」（不叫「编辑」）；点开底部弹可编辑图层选择栏；
  * - 可编辑图层（块2a-1 R4 拍板 D）= 兼容 `LayerType.GEOJSON` + 新建 `LayerType.SHP` 层；
  *   - GEOJSON：空层也可选（首要素定几何类型，块1 行为不变）；
- *   - SHP：**空层可见但不可选**（标注「空层 · 块3手绘开放」，点击只提示，不假可用）；
- *     非空 SHP 层可选；
+ *   - SHP：按扫描元数据 `shpMeta.collectable`（块3 拍板 2026-12-21：**空层放开可选/可手绘**；
+ *     只读置灰仅 混合/Z·M、非 4490/未知、缺名称、缺 cpg/非 UTF-8）；旧数据无 meta 时退回
+ *     2a-1 的 `features.isNotEmpty()`（空层置灰「空层 · 块3手绘开放」不假可用）；
  * - 选层后进**采集态**：常驻按钮（定位/图层/拍照/工具）隐藏，只留采集工具栏 + 退出；
- * - 块1 只做 UI + 选层：手绘 / 轨迹只占位提示「块3开放」不落点；回退在无草稿时禁用；
- *   完成 = 退出采集态回普通底栏。
+ * - 块3：`手绘` 接活（点按切换开始/提交，规则见 [CollectAppendFlowRules]）；`轨迹` 仍占位
+ *   「块3开放」；`回退` 有草稿才启用；`完成` 有未提交草稿时拒绝退出（不静默丢）。
  */
 object MapCollectRules {
 
@@ -35,11 +36,10 @@ object MapCollectRules {
     const val LABEL_BACK = "回退"
     const val LABEL_DONE = "完成"
 
-    /** 块1 占位提示（手绘归块3，轨迹归块3b）。 */
-    const val HINT_DRAW_PLACEHOLDER = "块3开放"
+    /** 块3 起：手绘已接活（无占位提示）；轨迹仍归块3b 占位。 */
     const val HINT_TRACK_PLACEHOLDER = "块3开放"
 
-    /** 空 SHP 层在采集选层里的标注/点击提示（R4 拍板 D：不假可用）。 */
+    /** 旧数据无 shpMeta 的空 SHP 层在采集选层里的标注/点击提示（R4 拍板 D：不假可用）。 */
     const val HINT_SHP_EMPTY = "空层 · 块3手绘开放"
 
     /** 选层栏空态文案（B1-7 拍板原文）。 */
@@ -80,19 +80,20 @@ object MapCollectRules {
     fun featureCountOf(layer: MapLayer): Int = layer.shpMeta?.featureCount ?: layer.features.size
 
     /**
-     * 采集态工具栏（块1 骨架）。
+     * 采集态工具栏（块3）。
      *
-     * - DRAW / TRACK：占位可点，点击只提示「块3开放」不落点；
+     * - DRAW：已接活（无占位提示；点按切换绘制/提交，规则见 [CollectAppendFlowRules]）；
+     * - TRACK：占位可点，点击只提示「块3开放」不落点；
      * - CENTER：地图回当前定位居中；
-     * - BACK：回退 = 空态禁用 / 有草稿撤销上一步（块1 无草稿，恒禁用；块3 传 true）；
-     * - DONE：退出采集态回普通底栏。
+     * - BACK：回退 = 空草稿禁用 / 有草稿撤上一顶点（由调用方传 `hasUndoableDraft`）；
+     * - DONE：退出采集态（有未提交草稿时由 UI 按 [CollectAppendFlowRules.onDoneClick] 拒绝）。
      */
     fun toolbar(hasUndoableDraft: Boolean = false): List<CollectTool> = listOf(
         CollectTool(
             id = CollectToolId.DRAW,
             label = LABEL_DRAW,
             enabled = true,
-            placeholderHint = HINT_DRAW_PLACEHOLDER,
+            placeholderHint = null,
         ),
         CollectTool(
             id = CollectToolId.TRACK,
