@@ -1,7 +1,7 @@
 # 块2a-1 最小变更面与单测清单（新建 = SHP，文件为真相）
 
 > 依据：2026-12-18 R3 拍板（用户 22:58；见 `docs/decisions.md` §2.5）；R4 拍板（用户 23:15；见 `docs/decisions.md` §2.6）定稿。
-> 状态：**已落码（R4 拍板）**：commit `54bc17b`（照片链独立提交）+ `8341357`（2a-1 SHP）；落码清单见 §12，证据 `D:/work/tem/JonyMap/d002/`。
+> 状态：**已落码并关账（2026-12-21）**：`54bc17b`（照片链独立提交）+ `8341357`（2a-1 SHP）+ `2d819ee`（照片回退 `DCIM/JonyMap`）+ 收口提交（矢量组折叠 + 单测 + 文档，见 §13）；落码清单见 §12，证据 `D:/work/tem/JonyMap/d002/`、`d003/`、`d004/`。⚠️ §2.7 的「导入 SHP 不进采集选层」口径已由 decisions §2.8 更正作废。
 > 边界：不跨 2a-2 缓存 / 2a-3 SHP 导入 / 块3 编辑 / 2b 大数据 / RTK / ARCore；不改 `namespace` / 包名 / `applicationId`；不引 GDAL 运行时；不复制三项目源码/私有 so、不反编。
 
 ---
@@ -422,3 +422,14 @@ GEOGCS["GCS_China_Geodetic_Coordinate_System_2000",DATUM["D_China_2000",SPHEROID
 | 模拟器未覆盖（转真机趟） | SAF 列表项点击在本模拟器无响应 → 导入 `t1500.shp` 的非空 SHP 可选性未走 UI 实测（由 `MapCollectRulesTest` C-09 覆盖）；真机相册可见性；六件文件管理器可见；共存/旧包可开/真机 Splash |
 | 执行单 | `d002/执行单_块2a-1.md`（含真机挂账） |
 | 远端 | commit + push 后 `git rev-parse HEAD` == `git ls-remote origin refs/heads/main`（见 `d002/remote_check.txt`） |
+
+---
+
+## §13 2a-1 收口（2026-12-21，用户拍板 2；见 `docs/decisions.md` §2.8）
+
+- **新增改动**：JonyMap 图层管理「矢量和影像」组支持点击标题/箭头折叠展开——新增纯规则 `LayerPanelRules.GroupExpansion`（`toggle`/`isExpanded`/`rowsVisible`）与 `vectorGroupCount`；`LayerManagerPanel` 用 `rememberSaveable(listSaver)` 保状态，组内行（矢量层/任务包/在线影像/空态）整体 `AnimatedVisibility`；**只做展开/折叠，不改图层列表/顺序/计数/数据逻辑**；照片标记层组同一套状态（原 `photoExpanded` 迁移，行为不变）。
+- **单测**：`LayerPanelRulesTest` 新增 6 例（默认展开 / 矢量折叠只影响本组 / 可逆 / 照片折叠不影响矢量 / 两组互不覆盖 / 计数与折叠无关）；全量单测 2067 + 6 = **2073 例 / 0 失败 / 0 错误 / 2 skipped**（证据 `D:/work/tem/JonyMap/d004/`，以实跑日志为准）。
+- **同批文档**：decisions §2.8（照片统一 `DCIM/JonyMap`、旧仓状态、导入 SHP 口径更正、采集按钮 UI、分块与约束）；目录注册表 d004；文档索引新增 2a-3 / 2a-2 纸面并改 2a-1 状态。
+- **口径更正**：§2.7 的「导入 SHP 不进采集选层 / 仅 `VectorSpotLayer`」作废；导入 SHP 应进采集选层（见 `docs/块2a-3_..._纸面方案.md`，待确认不落码）。
+- **关账**：2a-1 关账；后续 2a-3 纸面待确认，2a-2 纸面并行（`docs/块2a-2_..._纸面方案.md`，不落码）。
+- **收口 commit / APK**：见 `D:/work/tem/JonyMap/d004/remote_check.txt` 与 `report_2a1_close.md`。

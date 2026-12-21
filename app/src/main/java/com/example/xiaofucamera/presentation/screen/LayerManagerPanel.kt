@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ import com.example.xiaofucamera.domain.model.VectorSpotLayer
  * 3. **一个**「矢量和影像」组：矢量（SHP / KML / 任务包）在上，在线影像三条在下；
  *    行结构 [几何符号][名称][眼睛][可选勾选][三点菜单]，无副标题；
  * 4. 「照片标记层」组：紧凑单行（标题不带计数，r28），展开即整盘重扫照片目录。
+ * 5. 两组标题均可点击折叠/展开（块2a-1 收口，纯 UI 状态：只影响组内行渲染，不改数据与计数）。
  *
  * 尺寸口径：面板宽 75%（原 340dp 固定宽在 1080p 上约等于屏宽 95%），字号整体收小，
  * 单行高度压到 30dp 上下，把纵向空间让给照片标记层。
@@ -175,7 +177,13 @@ fun LayerManagerPanel(
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
 
-    var photoExpanded by rememberSaveable { mutableStateOf(true) }
+    // 块2a-1 收口：两组折叠状态（只做展开/折叠，不动数据逻辑）
+    var expansion by rememberSaveable(
+        stateSaver = listSaver<LayerPanelRules.GroupExpansion, Boolean>(
+            save = { listOf(it.vectorExpanded, it.photoExpanded) },
+            restore = { LayerPanelRules.GroupExpansion(it[0], it[1]) }
+        )
+    ) { mutableStateOf(LayerPanelRules.GroupExpansion()) }
     // 三点菜单「图层信息」：非空即弹窗（弹窗内容随屏转丢失可接受，故用 remember）
     var info by remember { mutableStateOf<LayerInfo?>(null) }
     // r29：ID 字段锁定提示（非空即弹窗）
@@ -190,7 +198,7 @@ fun LayerManagerPanel(
     // 后添加的排在最上（排序按钮已删，固定「新在上」）
     val orderedSpots = LayerPanelRules.ordered(vectorLayers)
     val orderedLegacy = LayerPanelRules.ordered(layers)
-    val total = vectorLayers.size + layers.size + LayerPanelRules.IMAGERY_ROW_COUNT
+    val total = LayerPanelRules.vectorGroupCount(vectorLayers.size, layers.size)
 
     Box(
         modifier = modifier
@@ -239,191 +247,199 @@ fun LayerManagerPanel(
                 GroupHeader(
                     title = "矢量和影像",
                     count = total,
+                    expanded = expansion.vectorExpanded,
+                    onToggle = { expansion = expansion.toggle(LayerPanelRules.Group.VECTOR) }
                 )
-                orderedSpots.forEach { layer ->
-                    val flags = spotFlags[layer.layerName] ?: VectorLayerPrefs.Flags()
-                    LayerRow(
-                        icon = shapeIcon(layer.store.shapeType),
-                        name = layer.layerName,
-                        visible = flags.visible,
-                        onToggleVisible = {
-                            onVectorLayerVisibleChange(layer.layerName, !flags.visible)
-                        },
-                        checked = flags.selectable,
-                        onToggleChecked = {
-                            onVectorLayerSelectableChange(layer.layerName, !flags.selectable)
-                        },
-                        menu = listOf(
-                            LayerMenuItem("图层信息") {
-                                info = LayerInfo(
-                                    title = layer.layerName,
-                                    rows = buildList {
-                                        add("类型" to LayerPanelRules.shapeKindLabel(layer.store.shapeType))
-                                        add("要素总数" to "${layer.store.featureCount}")
-                                        add("图斑 ID 字段" to layer.idField.ifBlank { "未设置" })
-                                        if (layer.sourceName.isNotBlank()) {
-                                            add("源文件" to layer.sourceName)
+                AnimatedVisibility(
+                    visible = expansion.rowsVisible(LayerPanelRules.Group.VECTOR)
+                ) {
+                    Column {
+                        orderedSpots.forEach { layer ->
+                            val flags = spotFlags[layer.layerName] ?: VectorLayerPrefs.Flags()
+                            LayerRow(
+                                icon = shapeIcon(layer.store.shapeType),
+                                name = layer.layerName,
+                                visible = flags.visible,
+                                onToggleVisible = {
+                                    onVectorLayerVisibleChange(layer.layerName, !flags.visible)
+                                },
+                                checked = flags.selectable,
+                                onToggleChecked = {
+                                    onVectorLayerSelectableChange(layer.layerName, !flags.selectable)
+                                },
+                                menu = listOf(
+                                    LayerMenuItem("图层信息") {
+                                        info = LayerInfo(
+                                            title = layer.layerName,
+                                            rows = buildList {
+                                                add("类型" to LayerPanelRules.shapeKindLabel(layer.store.shapeType))
+                                                add("要素总数" to "${layer.store.featureCount}")
+                                                add("图斑 ID 字段" to layer.idField.ifBlank { "未设置" })
+                                                if (layer.sourceName.isNotBlank()) {
+                                                    add("源文件" to layer.sourceName)
+                                                }
+                                            }
+                                        )
+                                    },
+                                    // r29：该层有照片 → ID 字段锁定（置灰 + 点击给提示，不提供一键删照片）
+                                    LayerMenuItem(
+                                        label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
+                                            photoCountOf(layer.layerName)
+                                        ),
+                                        enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
+                                            photoCountOf(layer.layerName)
+                                        )
+                                    ) {
+                                        val photos = photoCountOf(layer.layerName)
+                                        if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
+                                            idFieldLockHint =
+                                                com.example.xiaofucamera.core.IdFieldLockRules
+                                                    .lockedMessage(photos)
+                                        } else {
+                                            onVectorLayerFieldClick(layer)
                                         }
+                                    },
+                                    LayerMenuItem("定位") { onFlyToLayer(layer) },
+                                    LayerMenuItem(
+                                        label = com.example.xiaofucamera.core.LayerRenameRules
+                                            .entryLabel(photoCountOf(layer.layerName)),
+                                        enabled = com.example.xiaofucamera.core.LayerRenameRules
+                                            .entryEnabled(photoCountOf(layer.layerName))
+                                    ) {
+                                        val photos = photoCountOf(layer.layerName)
+                                        if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
+                                            renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
+                                                .lockedMessage(photos)
+                                        } else {
+                                            renameTarget = RenameTarget(
+                                                current = layer.layerName,
+                                                existing = vectorLayers.map { it.layerName } +
+                                                    layers.map { it.name },
+                                                onConfirm = { onVectorLayerRename(layer, it) },
+                                            )
+                                        }
+                                    },
+                                    LayerMenuItem("移除图层", destructive = true) {
+                                        onVectorLayerRemove(layer)
                                     }
                                 )
-                            },
-                            // r29：该层有照片 → ID 字段锁定（置灰 + 点击给提示，不提供一键删照片）
-                            LayerMenuItem(
-                                label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
-                                    photoCountOf(layer.layerName)
-                                ),
-                                enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
-                                    photoCountOf(layer.layerName)
-                                )
-                            ) {
-                                val photos = photoCountOf(layer.layerName)
-                                if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
-                                    idFieldLockHint =
-                                        com.example.xiaofucamera.core.IdFieldLockRules
-                                            .lockedMessage(photos)
-                                } else {
-                                    onVectorLayerFieldClick(layer)
-                                }
-                            },
-                            LayerMenuItem("定位") { onFlyToLayer(layer) },
-                            LayerMenuItem(
-                                label = com.example.xiaofucamera.core.LayerRenameRules
-                                    .entryLabel(photoCountOf(layer.layerName)),
-                                enabled = com.example.xiaofucamera.core.LayerRenameRules
-                                    .entryEnabled(photoCountOf(layer.layerName))
-                            ) {
-                                val photos = photoCountOf(layer.layerName)
-                                if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
-                                    renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
-                                        .lockedMessage(photos)
-                                } else {
-                                    renameTarget = RenameTarget(
-                                        current = layer.layerName,
-                                        existing = vectorLayers.map { it.layerName } +
-                                            layers.map { it.name },
-                                        onConfirm = { onVectorLayerRename(layer, it) },
-                                    )
-                                }
-                            },
-                            LayerMenuItem("移除图层", destructive = true) {
-                                onVectorLayerRemove(layer)
-                            }
-                        )
-                    )
-                }
-                orderedLegacy.forEach { layer ->
-                    // 批复三：KML/KMZ 补齐与 SHP 一致的模板——眼睛（渲染）与勾选（点选/拍照）
-                    // 是两个语义，共用同一份偏好表（按图层名），互不顶替。
-                    val legacyFlags = vectorLayerPrefs[layer.name] ?: VectorLayerPrefs.Flags()
-                    LayerRow(
-                        icon = shapeIconOfFeatures(layer.features.map { it.type }, layer.type),
-                        name = layer.name,
-                        visible = layer.isVisible,
-                        onToggleVisible = { onLayerVisibleChange(layer, !layer.isVisible) },
-                        checked = legacyFlags.selectable,
-                        onToggleChecked = {
-                            onVectorLayerSelectableChange(layer.name, !legacyFlags.selectable)
-                        },
-                        menu = listOf(
-                            LayerMenuItem("图层信息") {
-                                info = LayerInfo(
-                                    title = layer.name,
-                                    rows = buildList {
-                                        add("类型" to typeName(layer.type))
-                                        add("要素总数" to "${layer.features.size}")
-                                        if (layer.type == LayerType.SHP && layer.features.isEmpty()) {
-                                            add("状态" to "空层（块3手绘开放）")
+                            )
+                        }
+                        orderedLegacy.forEach { layer ->
+                            // 批复三：KML/KMZ 补齐与 SHP 一致的模板——眼睛（渲染）与勾选（点选/拍照）
+                            // 是两个语义，共用同一份偏好表（按图层名），互不顶替。
+                            val legacyFlags = vectorLayerPrefs[layer.name] ?: VectorLayerPrefs.Flags()
+                            LayerRow(
+                                icon = shapeIconOfFeatures(layer.features.map { it.type }, layer.type),
+                                name = layer.name,
+                                visible = layer.isVisible,
+                                onToggleVisible = { onLayerVisibleChange(layer, !layer.isVisible) },
+                                checked = legacyFlags.selectable,
+                                onToggleChecked = {
+                                    onVectorLayerSelectableChange(layer.name, !legacyFlags.selectable)
+                                },
+                                menu = listOf(
+                                    LayerMenuItem("图层信息") {
+                                        info = LayerInfo(
+                                            title = layer.name,
+                                            rows = buildList {
+                                                add("类型" to typeName(layer.type))
+                                                add("要素总数" to "${layer.features.size}")
+                                                if (layer.type == LayerType.SHP && layer.features.isEmpty()) {
+                                                    add("状态" to "空层（块3手绘开放）")
+                                                }
+                                                add("图斑 ID 字段" to (layer.idField ?: "未设置"))
+                                                val attrCount = com.example.xiaofucamera.core.KmlSpotIdResolver
+                                                    .fieldNames(layer.features).size
+                                                add("属性字段数" to "$attrCount")
+                                            }
+                                        )
+                                    },
+                                    // 与 SHP 同一个锁定规则：已有归档照片 → 换字段/改名都会让照片对不上
+                                    LayerMenuItem(
+                                        label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
+                                            photoCountOf(layer.name)
+                                        ),
+                                        enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
+                                            photoCountOf(layer.name)
+                                        )
+                                    ) {
+                                        val photos = photoCountOf(layer.name)
+                                        if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
+                                            idFieldLockHint =
+                                                com.example.xiaofucamera.core.IdFieldLockRules
+                                                    .lockedMessage(photos)
+                                        } else {
+                                            onLayerIdFieldClick(layer)
                                         }
-                                        add("图斑 ID 字段" to (layer.idField ?: "未设置"))
-                                        val attrCount = com.example.xiaofucamera.core.KmlSpotIdResolver
-                                            .fieldNames(layer.features).size
-                                        add("属性字段数" to "$attrCount")
+                                    },
+                                    LayerMenuItem(
+                                        label = com.example.xiaofucamera.core.LayerRenameRules
+                                            .entryLabel(photoCountOf(layer.name)),
+                                        enabled = com.example.xiaofucamera.core.LayerRenameRules
+                                            .entryEnabled(photoCountOf(layer.name))
+                                    ) {
+                                        val photos = photoCountOf(layer.name)
+                                        if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
+                                            renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
+                                                .lockedMessage(photos)
+                                        } else {
+                                            renameTarget = RenameTarget(
+                                                current = layer.name,
+                                                existing = layers.map { it.name } +
+                                                    vectorLayers.map { it.layerName },
+                                                onConfirm = { onLayerRename(layer, it) },
+                                            )
+                                        }
+                                    },
+                                    LayerMenuItem("定位") { onFlyToLegacyLayer(layer) },
+                                    // r55b：符号设置（面 4 / 线 3 / 点 6）。与标注并列、互不覆盖：
+                                    // 标注管"写什么字"，符号管"画成什么样"。
+                                    LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) },
+                                    // r54b：标注唯一入口（开关也收进弹层内，菜单不再放第二个开关）
+                                    LayerMenuItem("标注设置") { onLayerLabelEdit(layer) },
+                                    LayerMenuItem("移除图层", destructive = true) {
+                                        onLayerRemove(layer)
                                     }
                                 )
-                            },
-                            // 与 SHP 同一个锁定规则：已有归档照片 → 换字段/改名都会让照片对不上
-                            LayerMenuItem(
-                                label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
-                                    photoCountOf(layer.name)
-                                ),
-                                enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
-                                    photoCountOf(layer.name)
-                                )
-                            ) {
-                                val photos = photoCountOf(layer.name)
-                                if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
-                                    idFieldLockHint =
-                                        com.example.xiaofucamera.core.IdFieldLockRules
-                                            .lockedMessage(photos)
-                                } else {
-                                    onLayerIdFieldClick(layer)
-                                }
-                            },
-                            LayerMenuItem(
-                                label = com.example.xiaofucamera.core.LayerRenameRules
-                                    .entryLabel(photoCountOf(layer.name)),
-                                enabled = com.example.xiaofucamera.core.LayerRenameRules
-                                    .entryEnabled(photoCountOf(layer.name))
-                            ) {
-                                val photos = photoCountOf(layer.name)
-                                if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
-                                    renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
-                                        .lockedMessage(photos)
-                                } else {
-                                    renameTarget = RenameTarget(
-                                        current = layer.name,
-                                        existing = layers.map { it.name } +
-                                            vectorLayers.map { it.layerName },
-                                        onConfirm = { onLayerRename(layer, it) },
-                                    )
-                                }
-                            },
-                            LayerMenuItem("定位") { onFlyToLegacyLayer(layer) },
-                            // r55b：符号设置（面 4 / 线 3 / 点 6）。与标注并列、互不覆盖：
-                            // 标注管"写什么字"，符号管"画成什么样"。
-                            LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) },
-                            // r54b：标注唯一入口（开关也收进弹层内，菜单不再放第二个开关）
-                            LayerMenuItem("标注设置") { onLayerLabelEdit(layer) },
-                            LayerMenuItem("移除图层", destructive = true) {
-                                onLayerRemove(layer)
-                            }
+                            )
+                        }
+
+                        // 在线影像：只需要眼睛（点一下即切换底图/叠加），无勾选、无三点
+                        val annotationEnabled = LayerPanelRules.annotationRowEnabled(baseLayer.name)
+                        LayerRow(
+                            icon = Icons.Default.GridOn,
+                            name = "天地图影像标注",
+                            visible = annotationOverlayEnabled && annotationEnabled,
+                            enabled = annotationEnabled,
+                            onToggleVisible = { onAnnotationOverlayChange(!annotationOverlayEnabled) },
+                            checked = null,
+                            onToggleChecked = {},
+                            menu = emptyList()
                         )
-                    )
-                }
+                        LayerRow(
+                            icon = Icons.Default.GridOn,
+                            name = MapBaseLayer.TIANDITU_IMAGERY.displayName,
+                            visible = baseLayer == MapBaseLayer.TIANDITU_IMAGERY,
+                            onToggleVisible = { onBaseLayerChange(MapBaseLayer.TIANDITU_IMAGERY) },
+                            checked = null,
+                            onToggleChecked = {},
+                            menu = emptyList()
+                        )
+                        LayerRow(
+                            icon = Icons.Default.GridOn,
+                            name = "在线（ArcGIS）",
+                            visible = baseLayer == MapBaseLayer.ARCGIS_WAYBACK,
+                            onToggleVisible = { onBaseLayerChange(MapBaseLayer.ARCGIS_WAYBACK) },
+                            checked = null,
+                            onToggleChecked = {},
+                            menu = emptyList()
+                        )
 
-                // 在线影像：只需要眼睛（点一下即切换底图/叠加），无勾选、无三点
-                val annotationEnabled = LayerPanelRules.annotationRowEnabled(baseLayer.name)
-                LayerRow(
-                    icon = Icons.Default.GridOn,
-                    name = "天地图影像标注",
-                    visible = annotationOverlayEnabled && annotationEnabled,
-                    enabled = annotationEnabled,
-                    onToggleVisible = { onAnnotationOverlayChange(!annotationOverlayEnabled) },
-                    checked = null,
-                    onToggleChecked = {},
-                    menu = emptyList()
-                )
-                LayerRow(
-                    icon = Icons.Default.GridOn,
-                    name = MapBaseLayer.TIANDITU_IMAGERY.displayName,
-                    visible = baseLayer == MapBaseLayer.TIANDITU_IMAGERY,
-                    onToggleVisible = { onBaseLayerChange(MapBaseLayer.TIANDITU_IMAGERY) },
-                    checked = null,
-                    onToggleChecked = {},
-                    menu = emptyList()
-                )
-                LayerRow(
-                    icon = Icons.Default.GridOn,
-                    name = "在线（ArcGIS）",
-                    visible = baseLayer == MapBaseLayer.ARCGIS_WAYBACK,
-                    onToggleVisible = { onBaseLayerChange(MapBaseLayer.ARCGIS_WAYBACK) },
-                    checked = null,
-                    onToggleChecked = {},
-                    menu = emptyList()
-                )
-
-                if (total == 0) {
-                    EmptyHint("点下方「导入」导入 SHP / KMZ / ZIP / GeoJSON / 任务包")
+                        if (total == 0) {
+                            EmptyHint("点下方「导入」导入 SHP / KMZ / ZIP / GeoJSON / 任务包")
+                        }
+                    }
                 }
 
                 Spacer(Modifier.size(4.dp))
@@ -434,15 +450,17 @@ fun LayerManagerPanel(
                     title = if (photoMarkBusy) "照片标记层(扫描中…)" else "照片标记层",
                     // r28 批复①：去掉组标题的括号计数（「照片标记层(5)」→「照片标记层」）
                     count = null,
-                    expanded = photoExpanded,
+                    expanded = expansion.photoExpanded,
                     onToggle = {
-                        photoExpanded = !photoExpanded
+                        expansion = expansion.toggle(LayerPanelRules.Group.PHOTO)
                         // r28 批复②口径：展开即**整盘重扫**（四个图层目录一次性列举），
                         // 不做结果缓存——外业新拍的照片、新加的图层目录，展开就能看到。
-                        if (photoExpanded) onPhotoMarkRescan()
+                        if (expansion.photoExpanded) onPhotoMarkRescan()
                     }
                 )
-                AnimatedVisibility(visible = photoExpanded) {
+                AnimatedVisibility(
+                    visible = expansion.rowsVisible(LayerPanelRules.Group.PHOTO)
+                ) {
                     Column {
                         // v0.2.3 第 3 件：「加载图层」下拉（对齐 SurveyOnUCMap 地理相册
                         // 「搜索图层：请选择…」样式）——恢复「选一层即上地图」的能力。

@@ -114,4 +114,41 @@ object LayerPanelRules {
 
     /** 与 MapBaseLayer.TIANDITU_IMAGERY.name 一致（此处用字符串避免 domain 依赖倒挂）。 */
     const val TIANDITU_IMAGERY = "TIANDITU_IMAGERY"
+
+    /** 「矢量和影像」组计数 = 矢量直读层 + 通用图层 + 在线影像三条；与折叠状态无关。 */
+    fun vectorGroupCount(vectorCount: Int, legacyCount: Int): Int =
+        vectorCount + legacyCount + IMAGERY_ROW_COUNT
+
+    /** 面板两个可折叠分组（块2a-1 收口：只做展开/折叠，不动数据逻辑）。 */
+    enum class Group { VECTOR, PHOTO }
+
+    /** 分组折叠默认值：两组都默认展开（与 2a-1 之前表现逐位一致）。 */
+    const val DEFAULT_GROUP_EXPANDED = true
+
+    /**
+     * 图层管理面板的折叠状态（纯 Kotlin，无 Compose 依赖，JVM 可测）。
+     *
+     * 口径：
+     * - 默认两组都展开；
+     * - 点击只翻转**本组**布尔，另一组不受影响；
+     * - 折叠只决定组内行是否渲染（[rowsVisible]），不改图层列表/顺序/计数等数据逻辑；
+     * - 状态只活在面板 UI（`rememberSaveable`），不落盘、不进 `map_layers.json`。
+     */
+    data class GroupExpansion(
+        val vectorExpanded: Boolean = DEFAULT_GROUP_EXPANDED,
+        val photoExpanded: Boolean = DEFAULT_GROUP_EXPANDED,
+    ) {
+        fun toggle(group: Group): GroupExpansion = when (group) {
+            Group.VECTOR -> copy(vectorExpanded = !vectorExpanded)
+            Group.PHOTO -> copy(photoExpanded = !photoExpanded)
+        }
+
+        fun isExpanded(group: Group): Boolean = when (group) {
+            Group.VECTOR -> vectorExpanded
+            Group.PHOTO -> photoExpanded
+        }
+
+        /** 组内行是否渲染：折叠 = 全部隐藏；数据与计数仍按原样计算。 */
+        fun rowsVisible(group: Group): Boolean = isExpanded(group)
+    }
 }

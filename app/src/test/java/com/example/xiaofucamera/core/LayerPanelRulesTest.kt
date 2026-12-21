@@ -218,4 +218,66 @@ class LayerPanelRulesTest {
             LayerPanelRules.shapeKind(5)
         )
     }
+
+    // ---------- 分组折叠（块2a-1 收口：只做展开/折叠，不动数据逻辑） ----------
+
+    @Test
+    fun `分组折叠默认两组都展开`() {
+        val state = LayerPanelRules.GroupExpansion()
+        assertTrue(state.vectorExpanded)
+        assertTrue(state.photoExpanded)
+        assertTrue(state.rowsVisible(LayerPanelRules.Group.VECTOR))
+        assertTrue(state.rowsVisible(LayerPanelRules.Group.PHOTO))
+    }
+
+    @Test
+    fun `折叠矢量和影像只影响本组`() {
+        val collapsed = LayerPanelRules.GroupExpansion().toggle(LayerPanelRules.Group.VECTOR)
+        assertFalse(collapsed.vectorExpanded)
+        assertFalse(collapsed.rowsVisible(LayerPanelRules.Group.VECTOR))
+        assertTrue(collapsed.photoExpanded)
+        assertTrue(collapsed.rowsVisible(LayerPanelRules.Group.PHOTO))
+    }
+
+    @Test
+    fun `再次点击恢复展开`() {
+        val base = LayerPanelRules.GroupExpansion()
+        val roundTrip = base
+            .toggle(LayerPanelRules.Group.VECTOR)
+            .toggle(LayerPanelRules.Group.VECTOR)
+        assertEquals(base, roundTrip)
+        assertTrue(roundTrip.rowsVisible(LayerPanelRules.Group.VECTOR))
+    }
+
+    @Test
+    fun `折叠照片标记层不影响矢量组`() {
+        val collapsed = LayerPanelRules.GroupExpansion().toggle(LayerPanelRules.Group.PHOTO)
+        assertTrue(collapsed.vectorExpanded)
+        assertTrue(collapsed.rowsVisible(LayerPanelRules.Group.VECTOR))
+        assertFalse(collapsed.photoExpanded)
+        assertFalse(collapsed.rowsVisible(LayerPanelRules.Group.PHOTO))
+    }
+
+    @Test
+    fun `两组可同时折叠且互不覆盖`() {
+        val both = LayerPanelRules.GroupExpansion()
+            .toggle(LayerPanelRules.Group.VECTOR)
+            .toggle(LayerPanelRules.Group.PHOTO)
+        assertFalse(both.vectorExpanded)
+        assertFalse(both.photoExpanded)
+        val reopenVector = both.toggle(LayerPanelRules.Group.VECTOR)
+        assertTrue(reopenVector.vectorExpanded)
+        assertFalse(reopenVector.photoExpanded)
+    }
+
+    @Test
+    fun `折叠不改计数且计数与折叠状态无关`() {
+        // 计数公式只吃图层数量，不含展开相关参数：折叠前后组标题的 (N) 不变
+        assertEquals(2 + 1 + 3, LayerPanelRules.vectorGroupCount(2, 1))
+        assertEquals(LayerPanelRules.IMAGERY_ROW_COUNT, LayerPanelRules.vectorGroupCount(0, 0))
+        val before = LayerPanelRules.vectorGroupCount(2, 1)
+        val collapsed = LayerPanelRules.GroupExpansion().toggle(LayerPanelRules.Group.VECTOR)
+        assertFalse(collapsed.rowsVisible(LayerPanelRules.Group.VECTOR))
+        assertEquals(before, LayerPanelRules.vectorGroupCount(2, 1))
+    }
 }
