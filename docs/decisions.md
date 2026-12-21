@@ -73,3 +73,21 @@
 - **模拟器验收（ttcj_api30 / Android 11，证据 `d002/`）**：新建面层 `xiaoban`（`xiaobanhao` TEXT 254 + `dilei` DICT 254 options）→ `/sdcard/JonyMap/data/xiaoban/` 六件齐（shp 100 / shx 100 / dbf 130 / prj 176 / cpg 5 / sidecar 1122 B）；PC 侧 `verify_shp_files.py`（python struct 独立解析）**41 项全 PASS**（`w17_python_check.txt`）；重启仍在；**删 `map_layers.json` 后重启由 `ShpLayerStore.scan()` 重建并回写**（`map_layers_after_scan.json`，1 层 0 要素 170 B）；图层信息显示「类型 SHP / 要素 0 / 状态 空层（块3手绘开放）」；改名 `xiaoban→xiaoban_ren` 只改 sidecar `name/updatedAt`，目录仍 `xiaoban/`；采集选层列出 xiaoban_ren 置灰+「空层 · 块3手绘开放」，点击只 Toast 不进入采集；关于页文案命中新路径；拍照落 `/sdcard/Documents/JonyMap/photos/直接拍照/JonyMap_2026-12-18-15-43-59-757.jpg`（61,995 B）且 MediaStore 行 `relative_path=Documents/JonyMap/photos/直接拍照/` 可见，旧 `DCIM/JonyMap` 旧文件未被写入。
 - **未覆盖/挂账**：模拟器 SAF 列表项点击无响应 → 导入 `t1500.shp` 的非空 SHP 可选性未走 UI 实测（单测 C-09 覆盖）；真机相册可见性、文件管理器可见六件、共存/旧包可开/真机 Splash 并入 2a 首趟真机执行单（`d002/执行单_块2a-1.md`）。
 - **文档**：`docs/块2a-1_最小变更面与单测清单_SHP新建_纸面方案.md` 头部状态改「已落码」+ §3.4/§3.7/§6/§7/§8 同步 + §11 改 R4 拍板记录 + §12 落码清单；`docs/目录注册表.md` d002 状态更新；`docs/文档索引.md` 2a-1 状态更新。
+
+### 2.7 2026-12-21 真机验收（LYA-AL00 / Android 10）+ 照片路径回退 DCIM/JonyMap（d003）
+- **触发**：用户「手机已连接」→ 先旧仓 0.8.15 真机补验（见旧仓 `tem/d105/report_0.8.15.md`），再 JonyMap 2a-1 真机挂账（执行单 `d002/执行单_块2a-1.md` §7 八项）。
+- **P0 发现**：原 2a-1 包（`54bc17b` 照片链）在 Android 10 真机点快门不落盘（`ImageCapture.onError` 被静默 resume null）；系统根因：
+  `IllegalArgumentException: Primary directory Documents not allowed for content://media/external/images/media; allowed directories are [DCIM, Pictures]`
+  （`d003/mediastore_documents_denied.txt`；Android 11 模拟器 API 30 可写 Documents，故内业未暴露）。
+- **回退（按 R4 补条 3 / 纸面 §6：只切单点开关、不静默、不双写）**：
+  - `core/SpotPhotoDirectory.kt`：`ACTIVE_RELATIVE_ROOT = FALLBACK_RELATIVE_ROOT`（`DCIM/JonyMap`）；`RELATIVE_ROOT` 常量保留；KDoc 记依据；
+  - `AppNavHost.hwbkTreeInitialUri()` 改由 `ACTIVE_RELATIVE_ROOT` 编码派生（去 Documents 硬编码）；
+  - `strings.xml about_photo_dir_note` 改 `DCIM/JonyMap`（保留旧版 `DCIM/JONY外业相机` 隔离 + v1 不迁移）；`AboutScreen` 注释同步；
+  - 测试：`PhotoStorageRulesTest` P-01/P-02/P-03/P-04/P-05 改断言 + 新增 **P-09**（回退已生效且单源）；`SpotPhotoDirectoryTest`、`ArchiveLayerPathTest` 改 DCIM 路径（`Documents/JonyMap` 不再是归档根）。
+- **质量门**：单测 **210 文件 / 2067 例 / 0 失败 / 0 错误 / 2 skipped**（+P-09）；APK `d003/JonyMap-1.0.0-block2a1b.apk` sha256 `ca64bf69c94e3c6a6587ed3d532391a121229415ca6f46e6023878c6ab12c80d`（cert `2eec4ccb…8efb6`）。
+- **回退后真机复验 PASS**：拍照落 `/sdcard/DCIM/JonyMap/直接拍照/JonyMap_2026-12-21-10-57-04-712.jpg`（5,802,477 B）；MediaStore `_id=110663 relative_path=DCIM/JonyMap/直接拍照/ is_pending=0`；系统相册 `SinglePhotoActivity` 打开成功、相册主页封面即该照片；JonyMap 应用内相册 1 张显示该照片；关于页文案命中（`d003/rd_02~06`、`photo_evidence.txt`）。
+- **真机八项挂账**：①共存 PASS ②旧包 0.8.15 可开 PASS ③应用内相册旧照片不可见 PASS（仅新目录 1 张）④Splash 不闪黑 PASS ⑤相册可见 = 回退后 PASS ⑥文件管理器六件 PASS（`/sdcard/JonyMap/data/xqban/` shp100/shx100/dbf66/prj176/cpg5/sidecar602；PC python struct 32 项 PASS）⑦导入 `t1500.shp` PASS（SAF 选 shp → `OPEN_DOCUMENT_TREE` 授权 Download → 1500 要素，地图渲染橙色面）⑧移除图层 `xqban2` 后 data 目录为空、日志 `数据目录删除=true` PASS。
+- **修正一条挂账口径**：导入的 SHP 属 `VectorSpotLayer`（层内 selectable 复选框），**不进「采集选层」底部弹层**（该弹层只列 `MapLayer`=GEOJSON+新建 SHP 层）；执行单原第 7 条「导入 SHP 在采集选层可选」在当前实现不成立；非空 `MapLayer(SHP)` 可选由单测 `MapCollectRulesTest` C-09 覆盖（2a-1 无 UI 造法）。
+- **同趟额外 PASS**：图层面板新建立即出现/重启仍在、图层信息「状态=空层（块3手绘开放）」、改名只改 sidecar（目录不变）、空 SHP 采集选层置灰+点击只 Toast、升装 `-r` 保留数据。
+- **未覆盖**：真机无 root 无法删 `map_layers.json` 验扫描重建（沿用模拟器）；拍照时室内 GPS 无主解（`XC_Photo reject:timeout`）照片按既有规则降级空元数据保存，与 2a-1 无关。
+- **待用户拍板**：是否接受全版本统一 `DCIM/JonyMap`；若要求 Android 11+ 回 `Documents/JonyMap/photos` 需按 API 分支（破坏「单点/不双写两路径」口径）。证据 `d003/REPORT.md`；旧仓证据 `D:/work/tem/d105/`。
