@@ -136,3 +136,36 @@
   - ⚠️ 模拟器 SAF 交互局限（非产品缺陷，真机 2a-1 SAF 已通）：DocumentsUI 文件项触摸点击常不响应，改走键盘焦点（TAB/方向键）+ ENTER 可选；OpenDocumentTree 进入子目录后底部「USE THIS FOLDER」未显示（后退/切入根目录出现）；SHP 导入实际通过 GetContent 选 `.shp` + 上次授权树（`xiaoban4490`）拷贝完成。误选 `.cpg` 时既有附属文件分诊 Toast 命中（「请选择同名的 .shp 文件…」）。
 - **未覆盖/挂账**：本轮真机未连（LYA-AL00 未接入），仅模拟器验收；1500 要素 `t1500` 未重导（用 2 要素面样本）；覆盖后 `MapLayer.id`/颜色/照片目录保留只由代码 `copy` 保留保证（无 UI 断言）；无文本字段样本无 `nameField` 写入（sidecar `nameField=null` 符合拍板 A）。
 - **下一步**：2a-2 落码（只做缓存 API/表/坏库回退/单测，不接 UI/选层；证据批次 d006）；块3 最小追加写回另起纸面/确认。证据 `D:/work/tem/JonyMap/d005/`（`report_2a3.md`、`final_gate.log`、`unit_test_counts.txt`、`dex_spotcheck.txt`、`device_data_final.txt`、截图 `a1~a5/b1/k1/k2/r1`）。
+
+### 2.10 2026-12-21 2a-2 落码（缓存 API/表/坏库回退/单测，不接 UI/选层）· 质量门 · 设备验收（d006）
+
+- **范围（拍板 A~G 落码）**：只做派生缓存 + 查询 API；**不接点选/选层/渲染**；文件仍是真相；仅 SHP；空层也入 layers/fields；GeoJSON 后置。
+- **新增文件（core 纯 Kotlin + data Android SQLite）**：
+  - `core/layer/LayerCacheModels.kt`（`CachedLayer/CachedField/CachedFeatureRef/LayerCacheStats`、`LayerCacheState(MISSING/OK/SCHEMA_MISMATCH/CORRUPT)`、`LayerCacheSchemaVersion=1`）；
+  - `core/layer/LayerCache.kt`（`layers()/fields()/queryBbox()/stats()/invalidate()` 接口）；
+  - `core/layer/LayerFingerprint.kt`（`FileStamp(name,size,mtime)`；`compute` = SHA-256(`dirName` + 排序 `name|size|mtime` + sidecar 全文 hash)；`computeForDir`）；
+  - `core/layer/LayerCachePlanner.kt`（`plan(previous, disk, schemaMatches)` → `reuse/upsert/delete/rebuildAll`，按 dirName 排序）；
+  - `core/layer/LayerCacheFallback.kt`（`LayerCacheErrorCode/LayerCacheAction/decide/classifyFailure`、`CACHE_DB_FILE_NAMES` 白名单、`isCacheOwnedFile` 路径守卫、`deleteCacheDbFiles`）；
+  - `core/layer/LayerCacheQuery.kt`（`Bbox.normalize` NaN/±Inf→null 反向交换、`intersects` 闭区间、`filterSorted` 按 fid 升序、`expandForRtree` 外扩预筛）；
+  - `data/layer/LayerFeatureIndexer.kt`（RandomAccessFile 读 .shp 100B 头 + 记录头/几何前缀：点 1/11/21 读 X/Y，box 3/5/8/13/15/18/23/25/28/31 读 bbox；NullShape/未知类型 `skippedNoBbox`；截断 `truncated`；`offset=记录头起始`、`contentLen` 与 `ShpRecordReader.records` 一致；坏 magic/<100B 抛 `IllegalArgumentException`；不改源文件）；
+  - `data/layer/LayerCacheSchema.kt`（`layers/fields/features/meta` + `feature_rtree`；**R-tree 独立事务建表**失败回滚并 `Log.w`；`validate()`：`user_version`→`SCHEMA_MISMATCH`、`quick_check`/缺表→`CORRUPT`、**`feature_rtree` 在但 `feature_rtree_node` 不在→`CORRUPT`「残留虚拟表条目」**；`meta.rtree=1` 且表在才 `rtreeAvailable`）；
+  - `data/layer/LayerCacheStore.kt`（`LayerCacheBackend` 实现：`open()` 无库建/坏库返回 CORRUPT 不抛；`upsertLayer` 事务删旧行→写 layers/fields/features→rtree 写失败只降级不改整库；`queryBbox` rtree 可用走 `expandForRtree` 预筛 + `filterSorted`，否则 `features` 表 bbox 扫描 `ORDER BY fid ASC`；`invalidate(dir)`；`NO_RTREE_MARKER=.no_rtree` 测试开关）；
+  - `data/layer/LayerCacheManager.kt`（`load()`：`NO_DATA` 不建库→校验旧库（CORRUPT/SCHEMA_MISMATCH→日志→只删白名单缓存文件→重建，再失败抛）→`plan`→删除/复用/重扫（`store.inspect` null → 删缓存行）→返回 `LoadResult(layers, stats, cacheEnabled, fallbackReason, elapsedMs)`；异常→`classifyFailure`→日志→`store.scan()` 纯扫描兜底（`cacheEnabled=false`）不崩；`invalidateLayer(dir|null)` 只删缓存行/文件，不碰 `data/`）。
+  - 接入：`AppViewModel.loadMapLayers()` 走 `LayerCacheManager.load()`（IO 线程；失败兜底 `shpLayerStore.scan()`）；`removeMapLayer/renameMapLayer/updateMapLayers` 增删/改名/覆盖后按受影响 dir 调 `invalidateLayer`。
+- **与纸面的差异（如实落账）**：
+  1. `layers` 表比纸面多 4 列：`crs_label / name_field / collectable / block_reason` —— 为从缓存还原 `ShpLayerMeta`（否则删缓存重建后只读/可采状态与文件侧不一致）；
+  2. `features` 偏移列命名 `rec_offset`（避开 SQL 关键字），语义 = 记录头起始偏移（与 `SpotGeometryStore/ShapefileImporter` 的 offsets 一致，= `ShpRecordReader.record.offset - 8`）；
+  3. **设备 SQLite 无 rtree 模块**（Android 11 模拟器 SQLite 3.28 → `no such module: rtree`）：设备上实际走的是 `features` 表降级 bbox 扫描（`meta.rtree=0`，无 `feature_rtree` 表）；PC SQLite 独立验证 rtree 分支与暴力扫描等价（`d006/verify_L01_L03.txt`）；
+  4. **Android 虚拟表残留坑（本轮设备实测发现并修）**：无 rtree 模块时 `CREATE VIRTUAL TABLE … USING rtree` 抛错但会在 `sqlite_master` 留下 `feature_rtree` 条目；若吞异常并在同一事务提交，新版 SQLite `quick_check` 会报 `no such table: main.feature_rtree_node`（PC 3.53 复现），设备 3.28 `quick_check` 查不出 → 每次启动误判损坏重建。修复：① rtree 建表独立事务、失败回滚；② `validate()` 残留守卫；设备上由「坏库自动删重建」路径真实触发并验证通过；
+  5. **坏库删除日志**：Android 默认 `DatabaseErrorHandler` 在 open 判损坏时会先删损坏库文件，故 `deleteCacheDbFiles` 可能返回 `[]`；日志补注「文件已不存在…」避免误读；`user_version=99` 场景（不触发系统删除）由我们白名单删除，日志 `[layers.db]`；
+  6. **异步建库口径**：当前 `loadMapLayers()` 在 `Dispatchers.IO` 同步建库（不在主线程，但列表返回等待建库完成：首次 ~1.1~1.4s、命中 ~0.5~0.6s，`Indexed` 7 层/1507 要素）；未拆「先文件扫描立即上屏 + 后台建索引」两段，作为后续优化项挂账；大库分页/手动重建/GeoJSON 缓存后置；
+  7. `t1500` 用 `big1500`（1500 点）替代。
+- **单测（7 新文件 +31 例，JVM 纯逻辑 + 内存 FakeBackend；SQL 由设备+Python 独立审）**：`LayerFingerprintTest`(3)、`LayerCachePlannerTest`(7)、`LayerCacheFallbackTest`(3)、`LayerCacheQueryTest`(3)、`LayerFeatureIndexerTest`(5)、`LayerCacheSchemaTest`(2)、`LayerCacheManagerTest`(8)。
+- **质量门**：全量单测 **223 文件 / 2141 例 / 0 失败 / 0 错误 / 2 skipped**（基线 216/2110 → +7 文件 +31 例）；`assembleRelease`+`assembleDebug` 成功；`zipalign -f -p 4` + `apksigner`（cert SHA-256 `2eec4ccb…8efb6`）→ `d006/JonyMap-1.0.0-2a2.apk` sha256 `6e6ad5e6b54cad46de78056a2017da167e3df97b66c2baa148b52ae050cd085e`；dex 抽查 16 项全 HIT（`d006/dex_check.txt`）。
+- **设备验收（ttcj_api30 / Android 11 / emulator-5554；证据 `d006/device_L04_L11.txt`、审库 `verify_L01_L03.txt`）**：
+  - L-01~L-03：设备库 `quick_check=ok`、`user_version=1`、7 层/14 字段/1507 要素、空层/缺名称/非4490/Z·M 状态与 2a-3 一致；降级 bbox 查询 80 组与暴力扫描一致（`EXPLAIN` 走 `idx_features_dir`）；PC rtree 分支 168 组一致；data md5 前后不变。
+  - L-04 改 sidecar `name` → 日志「缓存命中 复用 6/重扫 1」、仅该层 `display_name/fingerprint/indexed_at` 变；L-05 删层目录 → 级联删行（14→12 字段、1507→1505 要素、orphan=0）；L-06 半套目录 → 不入缓存不崩；L-07 垃圾库文件 → `CORRUPT → DELETE_REBUILD` 自动重建、data md5 不变；L-08 `user_version=99` → `SCHEMA_MISMATCH → DELETE_REBUILD`、删 `[layers.db]`、重建；L-09 删整个 `cache/layers` → 首次建库、重建前后 layers/fields/features 逐行相同、data md5 不变；L-10 rtree 降级（设备自然 + `.no_rtree` 开关复核）；L-11 耗时记录（首次 1105~1393ms / 命中 526~617ms）。
+  - 收尾：设备 data 恢复 7 层，42 文件 md5 与基线一致；`.no_rtree`/测试目录已清。
+- **遗留/后置**：R-tree 接点选/视口不做（拍板 A1）；手动重建 UI、GeoJSON 缓存、异步两段式建库（首屏不等）后置；`store.scan()` 兜底与 `inspect` 半套判定的既有 2a-3 行为未改。
+- **下一步**：块3 最小追加写回另起纸面/确认（排 2a-3/2a-2 之后）；旧仓 0.8.16 不碰。
+- 证据：`D:/work/tem/JonyMap/d006/`（`report_2a2.md`、`final_gate.log`、`unit_test_counts.txt`、`dex_check.txt`、`apk_sha256.txt`、`apk_certs.txt`、`device_L04_L11.txt`、`verify_L01_L03.txt`、`L04~L11_*`、审库 `layers_*.db`、`db_diff.py`）。

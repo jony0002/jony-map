@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.xiaofucamera.core.MapLayerColumnizer
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.core.layer.LayerRegistry
+import com.example.xiaofucamera.data.layer.LayerCacheManager
 import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.core.MapLayerSpotRing
 import com.example.xiaofucamera.core.PermissionManager
@@ -182,6 +183,16 @@ class AppViewModel @Inject constructor(
     /** 块2a-1：SHP 图层文件存储（JonyMap/data；扫描/新建/改名 sidecar/移除）。 */
     private val shpLayerStore: ShpLayerStore
         get() = ShpLayerStore(LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory()))
+
+    /**
+     * 块2a-2：图层缓存编排器（`cacheDir/layers/layers.db` 派生缓存 + 坏库回退 + 纯文件扫描兜底）。
+     * 文件是真相；缓存只加速，任何失败都回退 [ShpLayerStore.scan]。
+     */
+    private fun layerCacheManager(): LayerCacheManager {
+        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val cacheRoot = LayerDirectory.cacheLayersRoot(appContext.cacheDir)
+        return LayerCacheManager(dataRoot, cacheRoot, ShpLayerStore(dataRoot))
+    }
 
     /**
      * r56b：图层文件是否回退写 v1（默认 false = 写 v2 列式）。
@@ -3207,8 +3218,16 @@ class AppViewModel @Inject constructor(
         // r56b：属性列式化（每要素一份 HashMap → 整层共享 pool + Int 下标）。
         // 放在这里是因为**所有**导入路径（KML/KMZ/SHP/任务包/改字段/改名）都汇聚到这一个
         // 入口，改一处即全覆盖；解析器保持"一行一个 Map"的自然形状不动。
+        val previousShpDirs = mapLayers.value.shpDirNames()
         val prepared = MapLayerColumnizer.columnizeAll(layers)
         _mapLayers.update { prepared }
+        // 块2a-2：SHP 层增/删（新建、导入、移除）→ 对应 data/<dir>/ 缓存行失效（只删缓存，不碰 data/）
+        val touched = (previousShpDirs - layers.shpDirNames()) + (layers.shpDirNames() - previousShpDirs)
+        if (touched.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { layerCacheManager().also { mgr -> touched.forEach { mgr.invalidateLayer(it) } } }
+            }
+        }
         // 批复二·5c：再次导入同名 KML 图层后，要素顺序可能变了——
         // 按「图层名+字段值」把选中关系重新对账（下标重算，标识不变）。
         reconcileMapSelection()
@@ -3217,6 +3236,11 @@ class AppViewModel @Inject constructor(
                 .onFailure { failure -> reportFailure("updateMapLayers", failure) }
         }
     }
+
+    private fun List<MapLayer>.shpDirNames(): Set<String> =
+        filter { it.type == com.example.xiaofucamera.domain.model.LayerType.SHP }
+            .mapNotNull { layer -> layer.filePath?.let { File(it).parentFile?.name } }
+            .toSet()
 
     /**
      * 移除图层（r54）：配置记录与归档目录一起收。
@@ -3255,6 +3279,11 @@ class AppViewModel @Inject constructor(
                     runCatching { shpLayerStore.deleteLayer(layer.filePath) }.getOrDefault(false)
                 }
                 Log.i("XC_MapLayer", "移除 SHP 图层「${layer.name}」：数据目录删除=$removed")
+                // 块2a-2：缓存行同步失效（只删缓存，不碰 data/；失败也在下次启动按指纹修复）
+                val cacheDirName = runCatching { File(layer.filePath).parentFile?.name }.getOrNull()
+                withContext(Dispatchers.IO) {
+                    runCatching { layerCacheManager().invalidateLayer(cacheDirName) }
+                }
             }
 
             val archive = withContext(Dispatchers.IO) { disposeArchiveDir(layer.name) }
@@ -3372,6 +3401,10 @@ class AppViewModel @Inject constructor(
                 if (!ok) {
                     reportFailure("renameShpLayer")
                     return@launch
+                }
+                // 块2a-2：sidecar 已改 → 该层缓存失效（下次加载按指纹/重扫更新显示名）
+                withContext(Dispatchers.IO) {
+                    runCatching { layerCacheManager().invalidateLayer(File(path).parentFile?.name) }
                 }
                 applyMapLayerRename(layer, name)
             }
@@ -3497,11 +3530,19 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val persisted = mapLayerRepository.loadLayers()
-                // 块2a-1（R4 补条 2/5）：2a-1 不建 SQLite，启动扫 JonyMap/data/ 的完整 SHP 层
-                // 并入内存注册表（文件是真相）；半套文件扫描不到 → 不进列表。
+                // 块2a-2：启动走缓存编排（data/ 指纹 → 复用/重扫/删除；坏库自动删库重建并记日志，
+                // 任何异常回退 ShpLayerStore.scan() 纯文件扫描）。文件是真相，缓存可删可重建。
                 val scanned = withContext(Dispatchers.IO) {
-                    runCatching { shpLayerStore.scan() }.getOrDefault(emptyList())
-                }.map { LayerRegistry.ScannedRef(it.shpFile.absolutePath, it.sidecar.name, it.meta) }
+                    runCatching {
+                        layerCacheManager().load().layers.map {
+                            LayerRegistry.ScannedRef(it.shpPath, it.displayName, it.meta)
+                        }
+                    }.getOrElse { failure ->
+                        Log.w("XC_LayerCache", "缓存加载异常 → 回退纯文件扫描：${failure.message}")
+                        runCatching { shpLayerStore.scan() }.getOrDefault(emptyList())
+                            .map { LayerRegistry.ScannedRef(it.shpFile.absolutePath, it.sidecar.name, it.meta) }
+                    }
+                }
                 val merged = LayerRegistry.merge(persisted, scanned)
                 if (merged != persisted) {
                     runCatching { mapLayerRepository.saveLayers(merged) }
