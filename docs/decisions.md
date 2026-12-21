@@ -201,3 +201,5 @@
   - 收尾：data 基线 42/42 md5 一致（`md5_final_check.txt`）；模拟器已关。
 - **下一步**：真机趟（块3 全流程按模拟器口径）；块4（选择/顶点/删除等编辑）不排期不预研；旧仓 0.8.16 不碰。
 - 证据：`D:/work/tem/JonyMap/d007/`（report_block3.md、final_gate.log、unit_test_counts_fix1.txt、apk_sha256_fix1.txt、compile_fix1/test_build_fix1.log、dexdump_full.txt、b3_02_verify.py+result、md5_*、dump_*、截图）。
+
+- **完成钮行为复核（用户拍板块，2026-12-21，commit `9e07c50`）**：d007 报告中 F0003 归因「完成钮未提交草稿触发计划外提交」**系误报**——实况是完成钮被 BLOCK_UNCOMMITTED 正确拦截（toast+保持采集态），F0003 由后续 tap「手绘」（草稿非空态正常 Submit 路径）触发；`ui_submit`/`onAppendFeature` 唯一入口在 DRAW 分支 Submit，DONE 分支无写回路径，行为本就符合 §7-1。按拍板补钉：A-5b（DoneAction 枚举成员集钉死，增写回成员即编译失败）+ A-5c（写回动作仅手绘钮路径）；`HINT_UNCOMMITTED` 文案改拍板口径「有未提交草稿，请先点手绘提交，或回退/取消」。全量单测 229/2198/0/2；模拟器复验拒退分支 PASS（md5 不变、无 ui_submit、采集态保持、清草稿后退出）；APK sha256 `8b9dd6ec…4665`，LOCAL=REMOTE=`9e07c50`。**确认记录**：DbfReader.open/ShpRecordReader 关流属读链小修不影响 2a-2/2a-3；isSafeJournal 与并发恢复修复有单测覆盖；B3-04 设备级窗口由 F-02 单测钉死（用户接受，不阻塞真机）；基线 42/42 已恢复。
