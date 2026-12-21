@@ -106,3 +106,33 @@
 - **约束（用户原话落账）**：同类型追加，混合类型/几何不匹配拒绝或只读；坐标系必须 `EPSG:4490` 一致，非 4490 或无法识别 → 只读不可采集，不隐式转换；字段沿用导入 SHP 原字段，DBF 列名 → 显示名进 sidecar；缺名称字段「选第一个文本字段映射」或「新增 NAME」二选一报用户拍板；字典无选项先按文本不丢值；同名 `_2/_3` 不覆盖，重复导入提示覆盖/另存。
 - **2a-1 收口**：本次提交 = 矢量组折叠 + 单测 + 文档（本节 / 目录注册表 d004 / 文档索引 / 2a-1 纸面 §13）；**2a-1 关账**。证据 `D:/work/tem/JonyMap/d004/`。
 - **待用户拍板（纸面见 `docs/块2a-3_...` 与 `docs/块2a-2_...`，均未落码）**：2a-3 纸面待拍 A~F（缺名称字段二选一、坐标系严格判定边界、混合几何处理、存量导入层迁移、重复导入覆盖/另存交互、采集菜单布局）；2a-2 缓存纸面待拍项。
+
+### 2.9 2026-12-21 用户拍板 2a-3/2a-2（A~G）+ 2a-3 落码 · 质量门 · 模拟器验收（d005）
+
+- **2a-3 拍板 A~G（用户原话落账）**：
+  - **A 缺名称字段**：优先映射**首个文本字段**，sidecar 记 `nameField`；无文本字段 → 2a-3 只读/采集置灰「缺名称字段，块3追加时新增NAME」，2a-3 不改 SHP/DBF 结构。
+  - **B 4490 判定**：`.prj` 为 CGCS2000 地理坐标系或 sidecar 显式 4490 → 可采；WGS84(4326)/投影/缺失/无法解析 → 只读不可采；不隐式转换；**判定写日志**。
+  - **C 混合/Z·M**：可导入查看但只读、采集置灰，**不拒绝导入**。
+  - **D 存量 `files/vector_import`**：不自动迁移，旧数据只读；新导入走 `JonyMap/data/<层>/`；手动迁移后置。
+  - **E 同名**：默认另存 `_2/_3`；冲突弹窗 覆盖/另存/取消，默认另存；覆盖原子替换更新 sidecar，不双份。
+  - **F 采集按钮**：左下悬浮，点击展开竖排 5 钮（手绘/轨迹/中心/回退/完成），采集态隐藏常驻，避让右下拍照/左侧定位，可收起；2a-3 只做菜单/选层不落点。
+  - **G**：2a-3 不含 SQLite/R-tree 切换，走文件扫描 + 内存注册；2a-2 并行但先不接选层。
+- **2a-2 拍板 A~G（用户原话落账）**：A 只做缓存 + API，不接点选/选层，文件为真相；B 仅 SHP，空层也入 layers/fields，GeoJSON 后置；C `cacheDir/layers/layers.db`，可删可重建，WAL 或简单 journal，R-tree 可用则用、不可用降级 bbox 表，坏库删除重建不碰 `data/`；D 指纹 = mtime+size+文件集合(shp/shx/dbf/prj/cpg/sidecar)+sidecar hash，不只 mtime；E R-tree 不支持降级 bbox/全表，不因 R-tree 失败坏整库；F 坏库自动删除重建但不静默：写日志/FieldLog 记录原因，不弹阻塞，不碰 `data/`；G 异步建库，首屏不等；先文件扫描/内存注册，后台建索引；大库分页；手动重建后置。
+- **执行顺序**：先落 2a-3；2a-2 可并行只做缓存 API/表/坏库回退/单测（不接 UI/选层）；块3 最小追加写回排 2a-3 之后；不碰 2b/RTK/ARCore，不改包名；每步质量门 + LOCAL=REMOTE；旧仓 0.8.16 另线不混做。
+- **2a-3 落码清单（全部工作区文件，`d005/` 构建证据）**：
+  - core 新增：`domain/model/ShpLayerMeta.kt`、`core/layer/LayerCrsRules.kt`（三值 CrsClass + `resolveForSidecar`）、`core/layer/ShpImportRules.kt`（字段映射/名称字段/分类原因优先级/`toMeta`）、`core/CollectMenuRules.kt`（左下悬浮与 5 钮菜单/标题/同高常量）。
+  - 文件层新增：`data/parser/shp/ShpShapeScanner.kt`（记录头 shapeType 扫描）、`data/writer/shp/ShxBuilder.kt`（按 .shp 记录头重建 SHX）、`data/layer/ShpLayerImporter.kt`（`dataRoot/.stage-*` 暂存 → `.tmp-*` 写五件套+sidecar → probe/DBF 字段/shx/sidecar 回读自检 → 同名 NeedsDecision/OVERWRITE 原子换目录回滚/SAVE_AS `_2/_3` → `XC_Import` 判定日志含 `crs/shape/count/nameField/collectable/reason/policy`）。
+  - 规则/模型修改：`LayerSidecar`（`origin=NEW/IMPORTED` 分流校验、`nameField`、导入层 crs 三值/3~5 文件）、`LayerFieldRules.validateImportedFields`、`MapLayer.shpMeta`、`MapCollectRules`（SHP 可采集读 `shpMeta.collectable` / 原因 / `featureCountOf`）、`MapBottomBarRules`（底栏仅选中时 `[属性]`）、`LayerPanelRules`（运行时层去重）、`MapLayerFileCodec`（v2 `shpMeta` 透传）、`SafShpCopier`（`.shx` 一并拷贝 + zip 解包目录可指定）。
+  - 存储/注册/恢复：`ShpLayerStore.inspect` 按 origin 分流（导入层允许缺 prj/cpg、非 4490/UNKNOWN、files 与磁盘组文件一致；NEW 行为与 2a-1 一致），产出 `meta`；`LayerRegistry` 携带 `meta`；`AppViewModel`（`importVectorLayer` 不再写旧 manifest；启动 `loadMapLayers` 后 `restoreDataShpLayers` 从 `data/` 重建运行时层；移除/改名同步运行时层）。
+  - UI：`CollectToolbar.kt` 改 `CollectMenu`（竖排 5 钮）；`CollectLayerPicker` 文案与要素数读 `featureCountOf`；`MapScreen`（采集态目标层强制可见+退出恢复、`ShpLayerImporter` 接入、冲突弹窗 覆盖/另存/取消、左下悬浮「采集」钮、底栏采集移除、Toast 含只读原因）；`LayerManagerPanel`（SHP 行用 `shpMeta`、菜单 图层信息/ID 字段/定位/重命名/移除、状态可采/空层/只读原因、单行去重）。
+  - 测试 6 新文件 + 2 改写：`ShpImportRulesTest`、`LayerCrsRulesTest`、`CollectMenuRulesTest`、`MapCollectRulesMetaTest`、`ShpLayerImporterTest`、`ShxBuilderTest`、`testsupport/ShpTestFiles.kt`；`MapBottomBarRulesTest` 重写（未选中空清单/选中仅属性）。修两处测试期缺陷：`ShxBuilder` 头文件长度应为 `50+4×n`（不是 SHP 偏移）；`ShpLayerStore` 新建层保留 `LayerCrs.resolve` 的 `SIDECAR_FALLBACK` 来源。
+- **质量门**：定向 11 类全绿；全量单测 **216 文件 / 2110 例 / 0 失败 / 0 错误 / 2 skipped**（基线 210/2073 → +6 文件 +37 例）；`assembleRelease` 成功；`zipalign -f -p 4` + `apksigner`（cert SHA-256 `2eec4ccb…8efb6`）→ `d005/JonyMap-1.0.0-2a3.apk` sha256 `932e9e70b1cd6ecc4010ff06e6c319a4f587100b46eb2ffb576f9e37e4ed5a6c`；dex 抽查命中 `ShpLayerImporter/CollectMenuRules/ShpImportRules/LayerCrsRules/ShxBuilder/ShpShapeScanner/ShpLayerMeta/XC_Import/NOT_4490/nameField/collectable/blockReason/缺名称字段/坐标系无法识别/只读，不转换/采集中/混合/不支持的几何类型/空层 · 块3手绘开放`（`d005/dex_spotcheck.txt`）。
+- **模拟器验收（ttcj_api30 / Android 11，emulator-5554；样本 `d005/samples/` 生成脚本 `make_samples.py`）**：
+  - 导入 4490 面样本 `xiaoban4490`（2 要素，名称字段 NAME）→ `data/xiaoban4490/` 五件套 + `xiaoban4490.jony.json`（`origin=IMPORTED`、`nameField=NAME`、`crs=EPSG:4490`、字段 NAME/CODE/MJ 保留原名）；日志 `导入判定 … crs=EPSG:4490 shape=5 count=2 nameField=NAME collectable=true reason=-`；图层管理单行；图层信息「类型 SHP 面 / 要素 2 / CGCS2000 经纬度（EPSG:4490）/ 可采集（2a-3 只读展示，块3 写回开放）/ ID 字段 NAME」。
+  - 采集选层：非空 `xiaoban4490`、`xiaoban4490_2` 可选且「2 个要素」；进入采集态地图只读显示 2 个面；左下竖排 5 钮 + 「采集中 · xiaoban4490」；点「手绘」Toast「块3开放」；「回退」灰；「完成」退出后恢复左下「采集」悬浮钮与右下拍照钮；采集全程 `data/` 旧层 md5 不变。
+  - 同名冲突：弹「图层「xiaoban4490」已存在」（覆盖/另存为/取消）；另存为 → `data/xiaoban4490_2/`（文件名与 sidecar `name` 均 `_2`、原层未动、日志 `policy=SAVE_AS`）；覆盖 → 单目录无第二份、`updatedAt` `04:39:50Z`→`04:44:44Z`、日志 `policy=OVERWRITE`；`data/` 无 `.stage-*`/`.tmp-*` 残留。
+  - 只读/置灰四类：`empty4490`（0 要素）→ `空层 · 块3手绘开放`；`wgs84`（4326）→ `crs=NOT_4490`、`非 EPSG:4490（只读，不转换）`；`zm4490`（shapeType 11）→ `Z/M 几何（只读，暂不支持采集）`；`noname4490`（无文本字段）→ `nameField=-`、`缺名称字段，块3追加时新增NAME`；四层在采集选层均置灰带原因。wgs84 图层信息「状态：只读：非 EPSG:4490（只读，不转换）」。
+  - 重启恢复：force-stop 后重开 → `XC_Restore: 恢复数据层「…」：…ms，N 要素，idField=…` 7 个数据层全部恢复；面板「矢量和影像(12)」；`wgs84` 等只读层可见。
+  - ⚠️ 模拟器 SAF 交互局限（非产品缺陷，真机 2a-1 SAF 已通）：DocumentsUI 文件项触摸点击常不响应，改走键盘焦点（TAB/方向键）+ ENTER 可选；OpenDocumentTree 进入子目录后底部「USE THIS FOLDER」未显示（后退/切入根目录出现）；SHP 导入实际通过 GetContent 选 `.shp` + 上次授权树（`xiaoban4490`）拷贝完成。误选 `.cpg` 时既有附属文件分诊 Toast 命中（「请选择同名的 .shp 文件…」）。
+- **未覆盖/挂账**：本轮真机未连（LYA-AL00 未接入），仅模拟器验收；1500 要素 `t1500` 未重导（用 2 要素面样本）；覆盖后 `MapLayer.id`/颜色/照片目录保留只由代码 `copy` 保留保证（无 UI 断言）；无文本字段样本无 `nameField` 写入（sidecar `nameField=null` 符合拍板 A）。
+- **下一步**：2a-2 落码（只做缓存 API/表/坏库回退/单测，不接 UI/选层；证据批次 d006）；块3 最小追加写回另起纸面/确认。证据 `D:/work/tem/JonyMap/d005/`（`report_2a3.md`、`final_gate.log`、`unit_test_counts.txt`、`dex_spotcheck.txt`、`device_data_final.txt`、截图 `a1~a5/b1/k1/k2/r1`）。

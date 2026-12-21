@@ -54,20 +54,30 @@ object MapCollectRules {
         layers.filter { it.type == LayerType.GEOJSON || it.type == LayerType.SHP }
 
     /**
-     * 是否可进入采集态：GEOJSON 恒可（空层首要素定类型）；SHP 仅非空可选
-     * （空层标注「空层 · 块3手绘开放」，不假可用）。
+     * 是否可进入采集态：GEOJSON 恒可（空层首要素定类型）；SHP 按扫描元数据
+     * （非空 + EPSG:4490 + 单一 2D 支持几何 + 有名称字段）；旧数据无 meta 时退回
+     * 2a-1 的 `features.isNotEmpty()`（不假可用）。
      */
     fun isCollectable(layer: MapLayer): Boolean = when (layer.type) {
         LayerType.GEOJSON -> true
-        LayerType.SHP -> layer.features.isNotEmpty()
+        LayerType.SHP -> layer.shpMeta?.collectable ?: layer.features.isNotEmpty()
         else -> false
     }
 
-    /** 不可选原因提示（null = 可选或无提示）。 */
+    /**
+     * 不可选原因提示（null = 可选或无提示）。块2a-3：SHP 优先读扫描元数据 [MapLayer.shpMeta]；
+     * 旧数据无 meta 时退回 2a-1 的 `features` 判定（C-13，不假可用）。
+     */
     fun unavailableHint(layer: MapLayer): String? = when {
-        layer.type == LayerType.SHP && layer.features.isEmpty() -> HINT_SHP_EMPTY
+        layer.type != LayerType.SHP -> null
+        layer.shpMeta != null ->
+            if (layer.shpMeta.collectable) null else (layer.shpMeta.blockReason ?: HINT_SHP_EMPTY)
+        layer.features.isEmpty() -> HINT_SHP_EMPTY
         else -> null
     }
+
+    /** 选层栏要素数：SHP 取 meta.featureCount，其余取内存要素数。 */
+    fun featureCountOf(layer: MapLayer): Int = layer.shpMeta?.featureCount ?: layer.features.size
 
     /**
      * 采集态工具栏（块1 骨架）。

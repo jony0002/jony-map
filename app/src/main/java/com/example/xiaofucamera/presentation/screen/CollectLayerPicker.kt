@@ -63,7 +63,7 @@ fun CollectLayerPicker(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "只列点 / 线 / 面图层（GeoJSON 与新建 SHP 层）",
+                text = "只列点 / 线 / 面图层（GeoJSON 与 SHP 层）",
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp)
@@ -119,7 +119,7 @@ fun CollectLayerPicker(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = hint ?: "${layer.features.size} 个要素",
+                                text = hint ?: "${MapCollectRules.featureCountOf(layer)} 个要素",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

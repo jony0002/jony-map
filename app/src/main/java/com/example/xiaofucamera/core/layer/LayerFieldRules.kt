@@ -177,6 +177,47 @@ object LayerFieldRules {
         return null
     }
 
+    /**
+     * 导入层字段表校验（块2a-3，`origin=IMPORTED`）：null = 通过。
+     *
+     * 与新建层 [validateFields] 的差异：允许**无系统字段**、允许原 DBF 列名（非 `F001`）、
+     * 允许源长度/小数位；仍校验：显示名非空唯一、DBF 列名非空唯一（≤10 字符）、
+     * 字段数 ≤255、记录/头长度上限。⛔ 不改写 DBF 结构，只做校验。
+     */
+    fun validateImportedFields(fields: List<LayerFieldDef>): String? {
+        if (fields.isEmpty()) return "字段表不能为空"
+        if (fields.size > MAX_FIELDS) return "字段数量不能超过${MAX_FIELDS}个"
+        val seenDisplay = HashSet<String>()
+        val seenDbf = HashSet<String>()
+        for (field in fields) {
+            val name = field.displayName.trim()
+            if (name.isEmpty()) return "字段名不能为空"
+            if (name.length > MAX_DISPLAY_NAME_CHARS) return "字段名不能超过${MAX_DISPLAY_NAME_CHARS}个字符"
+            if (name.any { it.code < 0x20 || it.code == 0x7F }) return "字段名不能包含控制字符"
+            val displayKey = name.lowercase(Locale.ROOT)
+            if (!seenDisplay.add(displayKey)) return "字段名「$name」重复"
+            val dbf = field.dbfName
+            if (dbf.isBlank() || dbf.length > 10 || dbf.any { it.code < 0x20 || it.code == 0x7F }) {
+                return "字段「$name」的 DBF 列名不合法（须为 ≤10 字节非控制字符）"
+            }
+            if (!seenDbf.add(dbf.uppercase(Locale.ROOT))) return "DBF 列名「$dbf」重复"
+            if (field.length !in 1..255) return "字段「$name」长度须在 1..255 之间"
+            if (field.decimals !in 0..15 || field.decimals > field.length) {
+                return "字段「$name」小数位不合法"
+            }
+            if (field.options.isNotEmpty()) return "字段「$name」为导入原字段，不支持字典选项"
+        }
+        val recordLength = recordLengthOf(fields)
+        if (recordLength > MAX_RECORD_LENGTH) {
+            return "DBF 记录长度 $recordLength 超过上限 $MAX_RECORD_LENGTH"
+        }
+        val headerLength = headerLengthOf(fields.size)
+        if (headerLength > MAX_HEADER_LENGTH) {
+            return "DBF 头长度 $headerLength 超过上限 $MAX_HEADER_LENGTH"
+        }
+        return null
+    }
+
     /** DBF 头长度 = 32 + 32×字段数 + 1（终止符 0x0D）。 */
     fun headerLengthOf(fieldCount: Int): Int = 32 + 32 * fieldCount + 1
 

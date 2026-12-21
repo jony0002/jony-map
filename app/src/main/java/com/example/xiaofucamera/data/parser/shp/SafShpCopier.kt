@@ -38,6 +38,8 @@ object SafShpCopier {
         val dbfFile: File?,
         val prjFile: File?,
         val cpgFile: File? = null,
+        /** 块2a-3：同名 .shx（缺失 = null，由 ShxBuilder 按 .shp 重建）。 */
+        val shxFile: File? = null,
     )
 
     private const val PREFS = "saf_shp_import"
@@ -128,8 +130,11 @@ object SafShpCopier {
         val cpgDoc = children.firstOrNull {
             it.isFile && it.name?.equals("$base.cpg", ignoreCase = true) == true
         }
+        val shxDoc = children.firstOrNull {
+            it.isFile && it.name?.equals("$base.shx", ignoreCase = true) == true
+        }
         val total = shpDoc.length() + (dbfDoc?.length() ?: 0) +
-            (prjDoc?.length() ?: 0) + (cpgDoc?.length() ?: 0)
+            (prjDoc?.length() ?: 0) + (cpgDoc?.length() ?: 0) + (shxDoc?.length() ?: 0)
         var copied = 0L
         var lastReported = -1L
         fun report(delta: Int) {
@@ -143,8 +148,9 @@ object SafShpCopier {
         val dbfFile = dbfDoc?.let { copyDocument(context, it, destDir, ::report) }
         val prjFile = prjDoc?.let { copyDocument(context, it, destDir, ::report) }
         val cpgFile = cpgDoc?.let { copyDocument(context, it, destDir, ::report) }
+        val shxFile = shxDoc?.let { copyDocument(context, it, destDir, ::report) }
         onProgress(copied, total)
-        return ShpSet(shpFile, dbfFile, prjFile, cpgFile)
+        return ShpSet(shpFile, dbfFile, prjFile, cpgFile, shxFile)
     }
 
     // ---- zip 压缩包：解出 shp(+同名 dbf/prj) ----
@@ -209,8 +215,10 @@ object SafShpCopier {
     ): ShpSet? {
         val shpBase = shpEntryName.substringAfterLast('/').substringBeforeLast('.')
         val (dbfName, prjName, cpgName) = siblingNames("$shpBase.shp")
+        val shxName = "$shpBase.shx"
         val want = mapOf(
             "$shpBase.shp".lowercase() to "shp",
+            shxName.lowercase() to "shx",
             dbfName.lowercase() to "dbf",
             prjName.lowercase() to "prj",
             cpgName.lowercase() to "cpg",
@@ -221,6 +229,7 @@ object SafShpCopier {
             onProgress(copied, -1L)
         }
         var shpFile: File? = null
+        var shxFile: File? = null
         var dbfFile: File? = null
         var prjFile: File? = null
         var cpgFile: File? = null
@@ -235,6 +244,11 @@ object SafShpCopier {
                             val dest = File(destDir, "$shpBase.shp")
                             copyStream(zip, entry.size, dest, ::report)
                             shpFile = dest
+                        }
+                        "shx" -> {
+                            val dest = File(destDir, shxName)
+                            copyStream(zip, entry.size, dest, ::report)
+                            shxFile = dest
                         }
                         "dbf" -> {
                             val dest = File(destDir, dbfName)
@@ -258,7 +272,7 @@ object SafShpCopier {
             }
         }
         val shp = shpFile ?: return null
-        return ShpSet(shp, dbfFile, prjFile, cpgFile)
+        return ShpSet(shp, dbfFile, prjFile, cpgFile, shxFile)
     }
 
     /**
@@ -293,6 +307,7 @@ object SafShpCopier {
         context: Context,
         zipUri: Uri,
         baseName: String,
+        destDirOverride: File? = null,
         onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit,
     ): ZipImport {
         val resolver = context.contentResolver
@@ -302,7 +317,9 @@ object SafShpCopier {
             return ZipImport.Unreadable(e.message ?: e.javaClass.simpleName)
         } ?: return diagnoseNoShp(context, zipUri)
 
-        val destDir = importDir(context, baseName)
+        // 块2a-3：调用方可传入 dataRoot 下的暂存目录（不再落私有 vector_import）
+        val destDir = destDirOverride ?: importDir(context, baseName)
+        if (!destDir.exists()) destDir.mkdirs()
         val total = querySize(context, zipUri)
         val entryNames = ArrayList<String>()
         return try {

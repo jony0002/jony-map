@@ -844,19 +844,15 @@ class AppViewModel @Inject constructor(
         }
     }
 
-    /** 导入/替换 SHP 直读图层（渲染由地图页负责，这里只管仓储 + 导入清单持久化）。 */
+    /**
+     * 导入/替换 SHP 直读图层（渲染由地图页负责，这里只管仓储）。
+     * 块2a-3：新导入层落 `JonyMap/data/<层>/` 并注册 `MapLayer(SHP)`，启动恢复从
+     * `layers` 解析（**不再写私有 `VectorLayerManifest`**；旧清单仅存量 `vector_import` 兼容）。
+     */
     fun importVectorLayer(layer: VectorSpotLayer) {
         viewModelScope.launch {
             runCatching {
                 spotRepository.importVectorLayer(layer)
-                vectorLayerManifest.upsert(
-                    com.example.xiaofucamera.data.spot.VectorLayerManifest.Entry(
-                        layerName = layer.layerName,
-                        shpPath = layer.store.shpPath ?: return@launch,
-                        idField = layer.idField,
-                        dbfEncoding = layer.dbfEncoding,
-                    )
-                )
             }.onSuccess {
                 // v0.2.2 子项③：导入完成时算一次默认态（最近拍照/最近选中图层默认开）
                 applyDefaultPhotoMarkFlags(layer.layerName)
@@ -3245,6 +3241,16 @@ class AppViewModel @Inject constructor(
             // 块2a-1：SHP 层的数据本体在 JonyMap/data/<图层>/；移除图层即删本层目录
             // （仅限 dataRoot 直接子目录；照片归档目录仍走下面的空目录清理，不连带删照片）。
             if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP && !layer.filePath.isNullOrBlank()) {
+                // 块2a-3：运行时图层同步移除（否则已加载的数据层仍在内存/地图上）
+                val rt = vectorLayers.value.firstOrNull {
+                    it.layerName == layer.name ||
+                        (it.store.shpPath != null && it.store.shpPath == layer.filePath)
+                }
+                if (rt != null) {
+                    runCatching { spotRepository.removeVectorLayer(rt.layerName) }
+                        .onFailure { Log.w("XC_MapLayer", "移除运行时 SHP 层失败：${rt.layerName}", it) }
+                    vectorLayerManifest.remove(rt.layerName)
+                }
                 val removed = withContext(Dispatchers.IO) {
                     runCatching { shpLayerStore.deleteLayer(layer.filePath) }.getOrDefault(false)
                 }
@@ -3388,6 +3394,32 @@ class AppViewModel @Inject constructor(
                 if (it.id == layer.id) it.copy(name = name) else it
             }
         )
+        // 块2a-3：SHP 层改名后运行时图层名同步（= 归档 packName / 面板偏好 key）
+        if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP) {
+            val oldName = layer.name
+            val oldPath = layer.filePath
+            val rt = vectorLayers.value.firstOrNull {
+                it.layerName == oldName || (oldPath != null && it.store.shpPath == oldPath)
+            }
+            if (rt != null && rt.layerName != name) {
+                viewModelScope.launch {
+                    runCatching {
+                        val renamed = VectorSpotLayer(
+                            layerName = name,
+                            sourceName = rt.sourceName,
+                            idField = rt.idField,
+                            spotIds = rt.spotIds,
+                            rawSpotIds = rt.rawSpotIds,
+                            store = rt.store,
+                            dbfEncoding = rt.dbfEncoding,
+                        )
+                        spotRepository.importVectorLayer(renamed)
+                        spotRepository.removeVectorLayer(rt.layerName)
+                        vectorLayerManifest.remove(rt.layerName)
+                    }.onFailure { reportFailure("renameShpLayer", it) }
+                }
+            }
+        }
         android.util.Log.i("XC_MapLayer", "图层重命名：${layer.name} → $name")
     }
 
@@ -3469,7 +3501,7 @@ class AppViewModel @Inject constructor(
                 // 并入内存注册表（文件是真相）；半套文件扫描不到 → 不进列表。
                 val scanned = withContext(Dispatchers.IO) {
                     runCatching { shpLayerStore.scan() }.getOrDefault(emptyList())
-                }.map { LayerRegistry.ScannedRef(it.shpFile.absolutePath, it.sidecar.name) }
+                }.map { LayerRegistry.ScannedRef(it.shpFile.absolutePath, it.sidecar.name, it.meta) }
                 val merged = LayerRegistry.merge(persisted, scanned)
                 if (merged != persisted) {
                     runCatching { mapLayerRepository.saveLayers(merged) }
@@ -3481,8 +3513,71 @@ class AppViewModel @Inject constructor(
                 // columnizeAll 幂等直接原样返回）。内存口径因此与 v2 文件一致。
                 .onSuccess { layers ->
                     _mapLayers.update { MapLayerColumnizer.columnizeAll(layers) }
+                    restoreDataShpLayers(layers)
                 }
                 .onFailure { failure -> reportFailure("loadMapLayers", failure) }
+        }
+    }
+
+    /**
+     * 块2a-3：启动从 `layers` 里的 `MapLayer(SHP)` 解析运行时 `VectorSpotLayer`
+     * （路径 = `JonyMap/data/<层>/`，与图层管理/采集选层共用同一份文件，不双份）。
+     * 解析失败只记日志（图层仍在列表里只读显示），不崩。
+     */
+    private fun restoreDataShpLayers(layers: List<MapLayer>) {
+        val targets = layers.filter {
+            it.type == com.example.xiaofucamera.domain.model.LayerType.SHP && !it.filePath.isNullOrBlank()
+        }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                for (layer in targets) {
+                    val path = layer.filePath ?: continue
+                    val existing = spotRepository.vectorLayers.value.firstOrNull {
+                        it.layerName == layer.name || it.store.shpPath == path
+                    }
+                    if (existing != null && existing.store.shpPath == path) continue
+                    _vectorWorkBusy.update { true }
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    try {
+                        runCatching {
+                            withContext(Dispatchers.IO) {
+                                val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
+                                    File(path),
+                                    layer.shpMeta?.nameField ?: layer.idField,
+                                )
+                                if (built.layerName == layer.name) built else VectorSpotLayer(
+                                    layerName = layer.name,
+                                    sourceName = built.sourceName,
+                                    idField = built.idField,
+                                    spotIds = built.spotIds,
+                                    rawSpotIds = built.rawSpotIds,
+                                    store = built.store,
+                                    dbfEncoding = built.dbfEncoding,
+                                )
+                            }
+                        }.onSuccess { rt ->
+                            if (existing != null && existing.layerName != rt.layerName) {
+                                spotRepository.removeVectorLayer(existing.layerName)
+                            }
+                            spotRepository.importVectorLayer(rt)
+                            val ms = android.os.SystemClock.elapsedRealtime() - start
+                            android.util.Log.i(
+                                "XC_Restore",
+                                "恢复数据层「${layer.name}」：${ms}ms，${rt.store.featureCount} 要素，" +
+                                    "idField=${rt.idField}"
+                            )
+                        }.onFailure { e ->
+                            android.util.Log.w(
+                                "XC_Restore",
+                                "恢复数据层「${layer.name}」失败（跳过，列表保持只读）：${e.message}"
+                            )
+                        }
+                    } finally {
+                        _vectorWorkBusy.update { false }
+                    }
+                }
+            }
         }
     }
 

@@ -1,21 +1,28 @@
 package com.example.xiaofucamera.data.layer
 
 import com.example.xiaofucamera.core.layer.LayerCrs
+import com.example.xiaofucamera.core.layer.LayerCrsRules
 import com.example.xiaofucamera.core.layer.LayerDraft
 import com.example.xiaofucamera.core.layer.LayerFieldRules
 import com.example.xiaofucamera.core.layer.LayerFileNaming
 import com.example.xiaofucamera.core.layer.LayerSidecar
+import com.example.xiaofucamera.core.layer.ShpImportRules
 import com.example.xiaofucamera.data.parser.shp.ShapefileImporter
+import com.example.xiaofucamera.data.parser.shp.ShpShapeScanner
 import com.example.xiaofucamera.data.writer.shp.ShpEmptyLayerWriter
+import com.example.xiaofucamera.domain.model.ShpLayerMeta
 import java.io.File
 
 /**
- * 新建 SHP 图层的文件扫描 / 最小注册（块2a-1，R4 补条 2、5）。
+ * SHP 图层的文件扫描 / 最小注册（块2a-1，R4 补条 2、5；块2a-3 增导入层与元数据）。
  *
  * 2a-1 **不建 SQLite/R-tree**：这里只做纯文件层的最小能力——
  * - [create]：写空层（委托 [ShpEmptyLayerWriter]，临时目录原子改名）；
- * - [scan]：扫 `JonyMap/data/` 下**完整六件套**的图层目录（半套/坏 sidecar/不可读
- *   SHP/坐标系不可信 → 不进列表）；`.tmp-*` 与隐藏目录跳过；
+ * - [scan]：扫 `JonyMap/data/` 下完整六件套的图层目录（半套/坏 sidecar/不可读
+ *   SHP → 不进列表）；`.tmp-*` 与隐藏目录跳过；
+ * - [inspect]：产出 [ShpLayerMeta]（要素数/几何/坐标系分类/可采集状态/原因/名称字段）；
+ *   `NEW` 层行为与 2a-1 一致（`.prj`/sidecar 都不可信 → 不进列表）；
+ *   `IMPORTED` 层允许缺 prj/cpg、允许非 4490/未知坐标系（只读可看、不可采集）；
  * - [renameDisplayName]：只改 sidecar 的 `name`/`updatedAt`，**不迁移目录、不改文件名**；
  * - [deleteLayer]：删除本层目录（仅限 dataRoot 的直接子目录）。
  *
@@ -34,6 +41,7 @@ class ShpLayerStore(
         val sidecar: LayerSidecar,
         val featureCount: Int,
         val crs: LayerCrs.Resolution,
+        val meta: ShpLayerMeta = ShpLayerMeta(),
     )
 
     /** 扫描 dataRoot：返回按目录名排序的完整有效图层；dataRoot 不存在返回空列表。 */
@@ -52,13 +60,21 @@ class ShpLayerStore(
         val dirName = dir.name
         if (dirName.startsWith(".") || dirName.startsWith(LayerFileNaming.TEMP_DIR_PREFIX)) return null
         val expected = LayerFileNaming.groupFileNames(dirName)
-        if (expected.any { !File(dir, it).isFile }) return null
         val sidecarFile = File(dir, LayerFileNaming.sidecarName(dirName))
         if (!sidecarFile.isFile) return null
         val sidecar = runCatching { LayerSidecar.decode(sidecarFile.readText(Charsets.UTF_8)) }
             .getOrNull() ?: return null
         if (LayerSidecar.validate(sidecar) != null) return null
-        if (sidecar.files.toSet() != expected.toSet()) return null
+        val imported = sidecar.origin == LayerSidecar.ORIGIN_IMPORTED
+        val present = expected.filter { File(dir, it).isFile }
+        if (imported) {
+            // 导入层：必有 shp/shx/dbf；prj/cpg 可有可无；files 必须与磁盘实际组文件一致
+            if (!present.containsAll(listOf(expected[0], expected[1], expected[2]))) return null
+            if (sidecar.files.toSet() != present.toSet()) return null
+        } else {
+            if (present.size != expected.size) return null
+            if (sidecar.files.toSet() != expected.toSet()) return null
+        }
         val shpFile = File(dir, expected[0])
         val probe = runCatching { ShapefileImporter.probe(shpFile) }.getOrNull() ?: return null
         val schemaFields = probe.dbfSchema?.fields ?: return null
@@ -72,10 +88,25 @@ class ShpLayerStore(
                 actual.decimalCount != expect.decimals
             ) return null
         }
-        // 坐标系：.prj 可识别优先；不识别时 sidecar crs 兜底；两者都不可信 → 不进列表（不静默当 WGS84）
-        val crs = LayerCrs.resolve(probe.prjWkt, sidecar.crs)
-        if (!crs.accepted) return null
-        return ScannedLayer(dirName, dir, shpFile, sidecar, probe.featureCount, crs)
+        val legacyCrs = if (imported) null else LayerCrs.resolve(probe.prjWkt, sidecar.crs)
+        if (legacyCrs != null && !legacyCrs.accepted) {
+            // 新建层（2a-1 行为不变）：.prj/sidecar 都拿不到可信声明 → 不进列表
+            return null
+        }
+        val crsClass = LayerCrsRules.resolveForSidecar(sidecar.origin, probe.prjWkt, sidecar.crs)
+        val crs = legacyCrs ?: LayerCrsRules.toResolution(crsClass)
+        val recordTypes = ShpShapeScanner.scanRecordShapeTypes(shpFile)
+        val nameField = sidecar.nameField
+            ?: if (!imported && sidecar.fields.any { it.system }) LayerFieldRules.SYSTEM_DBF_NAME else null
+        val classification = ShpImportRules.classify(
+            shapeType = probe.shapeType,
+            recordShapeTypes = recordTypes,
+            featureCount = probe.featureCount,
+            crsClass = crsClass,
+            nameField = nameField,
+        )
+        val meta = classification.toMeta(sidecar.origin)
+        return ScannedLayer(dirName, dir, shpFile, sidecar, probe.featureCount, crs, meta)
     }
 
     /** 新建空 SHP 图层（校验 → 临时目录 → 自检 → 原子改名）。 */

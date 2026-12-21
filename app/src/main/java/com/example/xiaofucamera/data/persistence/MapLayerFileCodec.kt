@@ -138,6 +138,7 @@ object MapLayerFileCodec {
             idField = layer.idField,
             label = layer.label,
             symbol = layer.symbol,
+            shpMeta = layer.shpMeta,
             fields = table?.fields ?: emptyList(),
             pool = table?.pool ?: emptyList(),
             columns = table?.columns ?: emptyList(),
@@ -227,6 +228,7 @@ object MapLayerFileCodec {
             idField = dto.idField,
             label = dto.label,
             symbol = dto.symbol,
+            shpMeta = dto.shpMeta,
             features = dto.features.mapIndexed { index, feature ->
                 MapFeature(
                     id = feature.id,
@@ -285,6 +287,7 @@ object MapLayerFileCodec {
         val idField: String? = null,
         val label: LabelSpec? = null,
         val symbol: SymbolSet? = null,
+        val shpMeta: com.example.xiaofucamera.domain.model.ShpLayerMeta? = null,
         val fields: List<String> = emptyList(),
         val pool: List<String> = emptyList(),
         val columns: List<IntArray> = emptyList(),

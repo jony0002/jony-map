@@ -1,6 +1,9 @@
 package com.example.xiaofucamera.core
 
 import com.example.xiaofucamera.domain.model.FeatureType
+import com.example.xiaofucamera.domain.model.LayerType
+import com.example.xiaofucamera.domain.model.MapLayer
+import com.example.xiaofucamera.domain.model.VectorSpotLayer
 
 /**
  * 图层管理面板的纯逻辑规则（v0.2.3 第 2 件）。
@@ -118,6 +121,33 @@ object LayerPanelRules {
     /** 「矢量和影像」组计数 = 矢量直读层 + 通用图层 + 在线影像三条；与折叠状态无关。 */
     fun vectorGroupCount(vectorCount: Int, legacyCount: Int): Int =
         vectorCount + legacyCount + IMAGERY_ROW_COUNT
+
+    /**
+     * 块2a-3 单行规则：运行时 SHP 直读层（[VectorSpotLayer]）若已被某个
+     * `MapLayer(SHP)`（同 `shpPath` 或同名）接管，则面板不再重复渲染它——
+     * SHP 层在「矢量和影像」组只出一行（来自 `layers` 的 `MapLayer(SHP)`）。
+     *
+     * 旧私有 `files/vector_import` 的存量层没有对应 `MapLayer(SHP)` → 仍以运行时行显示（只读）。
+     */
+    fun runtimeLayersWithoutShpCounterpart(
+        vectorLayers: List<VectorSpotLayer>,
+        layers: List<MapLayer>,
+    ): List<VectorSpotLayer> {
+        val managedPaths = layers
+            .filter { it.type == LayerType.SHP && !it.filePath.isNullOrBlank() }
+            .map { normalizeShpPath(it.filePath.orEmpty()) }
+            .toSet()
+        val managedNames = layers.filter { it.type == LayerType.SHP }.map { it.name }.toSet()
+        return vectorLayers.filter { rt ->
+            val path = rt.store.shpPath?.let(::normalizeShpPath)
+            val byPath = path != null && path in managedPaths
+            val byName = rt.layerName in managedNames
+            !byPath && !byName
+        }
+    }
+
+    private fun normalizeShpPath(path: String): String =
+        path.replace('\\', '/').trimEnd('/')
 
     /** 面板两个可折叠分组（块2a-1 收口：只做展开/折叠，不动数据逻辑）。 */
     enum class Group { VECTOR, PHOTO }

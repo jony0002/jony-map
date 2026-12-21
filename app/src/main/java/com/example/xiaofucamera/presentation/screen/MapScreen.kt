@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -69,6 +70,8 @@ import com.example.xiaofucamera.core.GeoJsonExportNaming
 import com.example.xiaofucamera.core.LayerManagerBarRules
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.data.layer.ShpLayerStore
+import com.example.xiaofucamera.data.layer.ShpLayerImporter
+import com.example.xiaofucamera.core.CollectMenuRules
 import com.example.xiaofucamera.core.MapBottomBarRules
 import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.core.SelectedFeatureResolver
@@ -283,6 +286,31 @@ fun MapScreen(
         val id = collectTargetId ?: return@LaunchedEffect
         if (layers.none { it.id == id }) collectTargetId = null
     }
+    // 块2a-3：采集态只读展示目标 SHP 层（被隐藏时强制可见，退出恢复原显隐）
+    var preCollectHiddenLayer by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(collecting, collectTargetLayer, vectorLayers) {
+        val target = collectTargetLayer
+        if (collecting && target != null && target.type == LayerType.SHP) {
+            val rt = vectorLayers.firstOrNull {
+                it.layerName == target.name ||
+                    (it.store.shpPath != null && it.store.shpPath == target.filePath)
+            }
+            if (rt != null) {
+                val flags = vectorLayerPrefs[rt.layerName]
+                    ?: com.example.xiaofucamera.data.spot.VectorLayerPrefs.Flags()
+                if (CollectMenuRules.forceVisibleOnEnter(flags.visible) != null) {
+                    preCollectHiddenLayer = rt.layerName
+                    onVectorLayerVisibleChange(rt.layerName, true)
+                }
+            }
+        } else if (!collecting) {
+            val name = preCollectHiddenLayer
+            if (name != null) {
+                preCollectHiddenLayer = null
+                onVectorLayerVisibleChange(name, false)
+            }
+        }
+    }
     // 块1（R1，B1-8；R2 拍板 1）：导出 GeoJSON —— 先生成文本，SAF 选落点后写入；
     // MIME 用 application/geo+json + 建议名 <图层名>.geojson；若系统仍追加 .json，保存后改名去重。
     var pendingExportText by remember { mutableStateOf<String?>(null) }
@@ -408,29 +436,68 @@ fun MapScreen(
         }
     }
 
-    fun startShpBuild(shpFile: File, idField: String?, note: String? = null) {
-        val layerName = SpotIdSanitizer.sanitizeSegment(shpFile.nameWithoutExtension)
+    // 块2a-3：同名冲突弹窗状态（覆盖 / 另存为 / 取消）
+    class ShpConflict(
+        val stagedShp: File,
+        val displayName: String?,
+        val existingBase: String,
+        val idField: String?,
+        val note: String?,
+        val stagingDir: File?,
+    )
+    var pendingShpConflict by remember { mutableStateOf<ShpConflict?>(null) }
+
+    fun finishShpImport(
+        imported: ShpLayerImporter.Outcome.Imported,
+        idField: String?,
+        note: String?,
+    ) {
+        val layerName = imported.sidecar.name
         importScope.launch {
             shpBuilding = layerName to 0f
-            // 修复项 1（r22）：记忆字段在本图层不存在时 build 会降级到第一个字段——
-            // 把降级事实带出来，导入成功的 Toast 里明确告知，不能静默换字段。
-            // 只在 IO 线程写、withContext 返回后在主线程读（挂起点即同步屏障）。
             var fallback: Pair<String, String>? = null
             runCatching {
                 withContext(Dispatchers.IO) {
-                    com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
-                        shpFile = shpFile,
-                        idField = idField,
+                    val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
+                        shpFile = imported.shpFile,
+                        idField = idField ?: imported.sidecar.nameField,
                         onProgress = { done, total ->
                             shpBuilding = layerName to (if (total > 0) done.toFloat() / total else 0f)
                         },
-                        onIdFieldFallback = { requested, used ->
-                            fallback = requested to used
-                        },
+                        onIdFieldFallback = { requested, used -> fallback = requested to used },
+                    )
+                    if (built.layerName == layerName) built else VectorSpotLayer(
+                        layerName = layerName,
+                        sourceName = built.sourceName,
+                        idField = built.idField,
+                        spotIds = built.spotIds,
+                        rawSpotIds = built.rawSpotIds,
+                        store = built.store,
+                        dbfEncoding = built.dbfEncoding,
                     )
                 }
             }.onSuccess { layer ->
                 shpBuilding = null
+                val shpPath = imported.shpFile.absolutePath
+                val existing = layers.firstOrNull {
+                    it.type == LayerType.SHP && (it.filePath == shpPath || it.name == layerName)
+                }
+                val newLayer = MapLayer(
+                    id = existing?.id ?: java.util.UUID.randomUUID().toString(),
+                    name = layerName,
+                    type = LayerType.SHP,
+                    filePath = shpPath,
+                    isVisible = existing?.isVisible ?: true,
+                    color = existing?.color ?: -43230,
+                    features = emptyList(),
+                    shpMeta = imported.meta,
+                )
+                onLayersChanged(
+                    layers.filterNot {
+                        it.id == newLayer.id ||
+                            (it.type == LayerType.SHP && (it.filePath == shpPath || it.name == layerName))
+                    } + newLayer
+                )
                 onVectorLayerImported(layer)
                 val b = layer.store.bbox
                 if (b.size == 4) {
@@ -442,17 +509,20 @@ fun MapScreen(
                 val selectable = layer.selectableIndices.size
                 val usedField = layer.idField.takeIf { it.isNotBlank() }
                 val degraded = fallback
+                val readOnlyNote = imported.meta.blockReason
+                    ?.takeIf { !imported.meta.collectable }
+                    ?.let { "（只读：$it）" } ?: ""
                 val baseMsg = when {
                     degraded != null ->
-                        "已导入「${layer.layerName}」：${layer.store.featureCount} 要素，" +
+                        "已导入「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote，" +
                             "$selectable 个可选图斑。" +
                             com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
                                 .idFieldFallbackNote(degraded.first, degraded.second)
                     usedField == null ->
-                        "已导入「${layer.layerName}」：${layer.store.featureCount} 要素。" +
+                        "已导入「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote。" +
                             "请到图层管理 →「字段」设置图斑 ID 字段后即可点选拍摄"
                     else ->
-                        "已导入图层「${layer.layerName}」：${layer.store.featureCount} 要素，" +
+                        "已导入图层「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote，" +
                             "$selectable 个可选图斑（ID 字段：$usedField）"
                 }
                 Toast.makeText(
@@ -468,14 +538,78 @@ fun MapScreen(
         }
     }
 
-    /** SAF 目录树拷贝 shp+dbf+prj → 私有目录 → 既有 File 管线建层。 */
+    fun startShpBuild(
+        shpFile: File,
+        idField: String?,
+        note: String? = null,
+        displayName: String? = null,
+        stagingDir: File? = null,
+    ) {
+        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val importer = ShpLayerImporter(dataRoot)
+        importScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { importer.import(shpFile, displayName, null) }
+                    .getOrElse { ShpLayerImporter.Outcome.Rejected(it.message ?: "导入失败") }
+            }
+            when (outcome) {
+                is ShpLayerImporter.Outcome.Imported -> {
+                    importer.cleanupStaging(stagingDir)
+                    finishShpImport(outcome, idField, note)
+                }
+                is ShpLayerImporter.Outcome.NeedsDecision -> {
+                    pendingShpConflict = ShpConflict(
+                        shpFile, displayName, outcome.existingBase, idField, note, stagingDir
+                    )
+                }
+                is ShpLayerImporter.Outcome.Rejected -> {
+                    importer.cleanupStaging(stagingDir)
+                    android.util.Log.e("XC_Import", "SHP 导入被拒：${outcome.reason}")
+                    Toast.makeText(context, "SHP 导入失败：${outcome.reason}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    fun resolveShpConflict(conflict: ShpConflict, policy: ShpLayerImporter.Policy) {
+        pendingShpConflict = null
+        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val importer = ShpLayerImporter(dataRoot)
+        importScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { importer.import(conflict.stagedShp, conflict.existingBase, policy) }
+                    .getOrElse { ShpLayerImporter.Outcome.Rejected(it.message ?: "导入失败") }
+            }
+            importer.cleanupStaging(conflict.stagingDir)
+            when (outcome) {
+                is ShpLayerImporter.Outcome.Imported -> finishShpImport(outcome, conflict.idField, conflict.note)
+                is ShpLayerImporter.Outcome.NeedsDecision ->
+                    Toast.makeText(context, "图层「${outcome.existingBase}」已存在", Toast.LENGTH_LONG).show()
+                is ShpLayerImporter.Outcome.Rejected -> {
+                    android.util.Log.e("XC_Import", "SHP 导入被拒：${outcome.reason}")
+                    Toast.makeText(context, "SHP 导入失败：${outcome.reason}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** SAF 目录树拷贝 shp/shx/dbf/prj/cpg → dataRoot 下暂存目录 → 导入器落 data/<层>/。 */
     suspend fun runSafCopy(displayName: String, tree: Uri) {
         shpCopying = "正在拷贝 SHP 文件…" to 0f
         val base = displayName.substringBeforeLast('.')
+        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val staging = withContext(Dispatchers.IO) {
+            runCatching { ShpLayerImporter(dataRoot).newStagingDir() }.getOrNull()
+        }
+        if (staging == null) {
+            shpCopying = null
+            Toast.makeText(context, "SHP 拷贝失败：无法创建暂存目录", Toast.LENGTH_LONG).show()
+            return
+        }
         val set = withContext(Dispatchers.IO) {
             runCatching {
                 SafShpCopier.copyShpSet(
-                    context, tree, displayName, SafShpCopier.importDir(context, base)
+                    context, tree, displayName, staging
                 ) { copied, total ->
                     if (total > 0) shpCopying = "正在拷贝 SHP 文件…" to (copied.toFloat() / total)
                 }
@@ -487,18 +621,9 @@ fun MapScreen(
             val remembered = context.getSharedPreferences(
                 SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
             ).getString(layerBase, null)
-            if (result.dbfFile != null) {
-                startShpBuild(result.shpFile, remembered)
-            } else {
-                Toast.makeText(
-                    context,
-                    "所选目录中未找到同名 .dbf 属性文件，已建纯渲染图层；" +
-                        "如需点选拍摄请补齐 .dbf 后重新导入",
-                    Toast.LENGTH_LONG
-                ).show()
-                startShpBuild(result.shpFile, null)
-            }
+            startShpBuild(result.shpFile, remembered, displayName = base, stagingDir = staging)
         }.onFailure {
+            staging.deleteRecursively()
             if (it is SafShpCopier.ShpFileNotFoundException) {
                 // 缓存目录里没有这个 shp（换文件夹导入）→ 重弹目录选框
                 treeLauncherRequest = displayName
@@ -693,10 +818,6 @@ fun MapScreen(
             shpScanning = null
             pendingImportUri = null
             prepared.onSuccess { (shpFile, probe) ->
-                if (probe.featureCount <= 0) {
-                    Toast.makeText(context, "SHP 无要素", Toast.LENGTH_LONG).show()
-                    return@onSuccess
-                }
                 val layerName = SpotIdSanitizer.sanitizeSegment(shpFile.nameWithoutExtension)
                 val remembered = context.getSharedPreferences(
                     SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
@@ -729,9 +850,20 @@ fun MapScreen(
         // 分诊 B①批复：zip-SHP 纯渲染是 v0.2 范围缺口，本版补齐）
         if (importExt == "zip") {
             shpCopying = "正在解压 SHP 压缩包…" to 0f
+            val zipDataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+            val zipImporter = ShpLayerImporter(zipDataRoot)
+            val zipStaging = withContext(Dispatchers.IO) {
+                runCatching { zipImporter.newStagingDir() }.getOrNull()
+            }
+            if (zipStaging == null) {
+                shpCopying = null
+                pendingImportUri = null
+                Toast.makeText(context, "SHP 解压失败：无法创建暂存目录", Toast.LENGTH_LONG).show()
+                return@LaunchedEffect
+            }
             val outcome = withContext(Dispatchers.IO) {
                 SafShpCopier.extractFromZip(
-                    context, uri, displayName.substringBeforeLast('.')
+                    context, uri, displayName.substringBeforeLast('.'), destDirOverride = zipStaging
                 ) { copied, total ->
                     if (total > 0) {
                         shpCopying = "正在解压 SHP 压缩包…" to (copied.toFloat() / total)
@@ -741,6 +873,7 @@ fun MapScreen(
             shpCopying = null
             when (outcome) {
                 is SafShpCopier.ZipImport.Unreadable -> {
+                    zipImporter.cleanupStaging(zipStaging)
                     val msg = com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
                         .zipUnreadableMessage(outcome.reason)
                     android.util.Log.e("XC_Import", "导入分诊(zip 不可读)：$msg")
@@ -749,6 +882,7 @@ fun MapScreen(
                     return@LaunchedEffect
                 }
                 is SafShpCopier.ZipImport.NoShp -> {
+                    zipImporter.cleanupStaging(zipStaging)
                     // ⚠️ 这里**不能**先清 pendingImportUri：它是本 LaunchedEffect 的 key，
                     // 改 key 会取消本协程，下方 KML 解析链（zip 内是 KML 的常见场景）直接丢掉。
                     android.util.Log.w(
@@ -765,20 +899,22 @@ fun MapScreen(
                         val remembered = context.getSharedPreferences(
                             SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
                         ).getString(set.shpFile.nameWithoutExtension, null)
-                        // 缺 .shx 不阻断（本机流式解析不读 shx），只作提示附在导入成功文案后
+                        // 缺 .shx 由 ShxBuilder 按 .shp 重建；缺件提示仍附在导入成功文案后
                         startShpBuild(
                             set.shpFile, remembered,
                             com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
-                                .zipMissingPartsNote(outcome.entryNames)
+                                .zipMissingPartsNote(outcome.entryNames),
+                            displayName = displayName.substringBeforeLast('.'),
+                            stagingDir = zipStaging
                         )
                     } else {
+                        zipImporter.cleanupStaging(zipStaging)
                         Toast.makeText(
                             context,
                             com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
                                 .zipNoDbfMessage(outcome.entryNames),
                             Toast.LENGTH_LONG
                         ).show()
-                        startShpBuild(set.shpFile, null)
                     }
                     return@LaunchedEffect
                 }
@@ -1908,6 +2044,26 @@ fun MapScreen(
                         onCaptureWithPreview(selectedSpot?.spotId)
                     }
                 }
+
+                // 块2a-3（拍板 F）：左下悬浮「采集」单钮（与右下拍照按钮同高：bottom 留白一致）
+                if (CollectMenuRules.collectButtonVisible(collecting)) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(
+                                start = CollectMenuRules.COLLECT_BUTTON_START_DP.dp,
+                                bottom = CollectMenuRules.COLLECT_BUTTON_BOTTOM_DP.dp
+                            )
+                            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
+                            .padding(4.dp)
+                    ) {
+                        MapToolButton(
+                            Icons.Default.Edit,
+                            CollectMenuRules.LABEL_COLLECT,
+                            tint = MaterialTheme.colorScheme.primary
+                        ) { showCollectPicker = true }
+                    }
+                }
             }
 
             // v0.2.3 第 1 件：底部「经纬度 + 照片张数」状态栏整条删除
@@ -1973,10 +2129,10 @@ fun MapScreen(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             } else {
-                // 块1（R1，B1-6/B1-10）：采集态只留采集工具栏 + 退出（完成）
-                CollectToolbar(
+                // 块2a-3（拍板 F）：采集态左下竖排 5 钮菜单（底栏整条工具栏不再出现）
+                CollectMenu(
                     targetLayerName = collectTargetLayer?.name,
-                    tools = MapCollectRules.toolbar(hasUndoableDraft = false),
+                    tools = CollectMenuRules.menu(hasUndoableDraft = false),
                     onTool = { toolId ->
                         when (toolId) {
                             MapCollectRules.CollectToolId.DRAW ->
@@ -1992,11 +2148,16 @@ fun MapScreen(
                                     Toast.LENGTH_SHORT
                                 ).show()
                             MapCollectRules.CollectToolId.CENTER -> locateToMyPosition()
-                            MapCollectRules.CollectToolId.BACK -> Unit // 块1 无草稿，恒禁用
+                            MapCollectRules.CollectToolId.BACK -> Unit // 块1/2a-3 无草稿，恒禁用
                             MapCollectRules.CollectToolId.DONE -> collectTargetId = null
                         }
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = CollectMenuRules.MENU_START_DP.dp,
+                            bottom = CollectMenuRules.MENU_BOTTOM_DP.dp
+                        )
                 )
             }
 
@@ -2085,6 +2246,35 @@ fun MapScreen(
                     }
                 )
             }
+            // 块2a-3：同名导入冲突 → 覆盖 / 另存为 / 取消（默认另存语义由按钮文案体现）
+            pendingShpConflict?.let { conflict ->
+                AlertDialog(
+                    onDismissRequest = {
+                        pendingShpConflict = null
+                        conflict.stagingDir?.deleteRecursively()
+                    },
+                    title = { Text("图层「${conflict.existingBase}」已存在") },
+                    text = {
+                        Text("覆盖：原子替换该图层数据目录（保留图层配置与照片目录，字段变化可能让照片对不上）；另存为：新建「_2」目录，不影响原图层。")
+                    },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = {
+                                resolveShpConflict(conflict, ShpLayerImporter.Policy.SAVE_AS)
+                            }) { Text("另存为") }
+                            TextButton(onClick = {
+                                resolveShpConflict(conflict, ShpLayerImporter.Policy.OVERWRITE)
+                            }) { Text("覆盖") }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            pendingShpConflict = null
+                            conflict.stagingDir?.deleteRecursively()
+                        }) { Text("取消") }
+                    }
+                )
+            }
             // 图层管理浮层（v0.2.3 第 2 件重构：矢量/影像两组 + 双「+」入口）
             if (showLayerPanel) {
                 LayerManagerPanel(
@@ -2106,12 +2296,14 @@ fun MapScreen(
                             ShpLayerStore(dataRoot).create(draft)
                         }.onSuccess { created ->
                             onLayersChanged(
-                                layers + MapLayer(
-                                    name = created.sidecar.name,
-                                    type = LayerType.SHP,
-                                    filePath = created.shpFile.absolutePath,
-                                    features = emptyList(),
-                                )
+                                layers.filterNot { it.type == LayerType.SHP && it.filePath == created.shpFile.absolutePath } +
+                                    MapLayer(
+                                        name = created.sidecar.name,
+                                        type = LayerType.SHP,
+                                        filePath = created.shpFile.absolutePath,
+                                        features = emptyList(),
+                                        shpMeta = created.meta,
+                                    )
                             )
                             Toast.makeText(
                                 context,

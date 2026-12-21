@@ -196,9 +196,11 @@ fun LayerManagerPanel(
         it.layerName to (vectorLayerPrefs[it.layerName] ?: VectorLayerPrefs.Flags())
     }
     // 后添加的排在最上（排序按钮已删，固定「新在上」）
-    val orderedSpots = LayerPanelRules.ordered(vectorLayers)
+    // 块2a-3 单行规则：已注册为 MapLayer(SHP) 的 SHP 层不再以运行时行重复显示（只出一行）
+    val runtimeOnlySpots = LayerPanelRules.runtimeLayersWithoutShpCounterpart(vectorLayers, layers)
+    val orderedSpots = LayerPanelRules.ordered(runtimeOnlySpots)
     val orderedLegacy = LayerPanelRules.ordered(layers)
-    val total = LayerPanelRules.vectorGroupCount(vectorLayers.size, layers.size)
+    val total = LayerPanelRules.vectorGroupCount(runtimeOnlySpots.size, layers.size)
 
     Box(
         modifier = modifier
@@ -326,6 +328,94 @@ fun LayerManagerPanel(
                             )
                         }
                         orderedLegacy.forEach { layer ->
+                            // 块2a-3：SHP 层（新建/导入）行——元数据来自扫描 shpMeta，渲染/选中仍走运行时图层偏好
+                            if (layer.type == LayerType.SHP) {
+                                val meta = layer.shpMeta
+                                val rt = vectorLayers.firstOrNull {
+                                    it.layerName == layer.name ||
+                                        (it.store.shpPath != null && it.store.shpPath == layer.filePath)
+                                }
+                                val flags = vectorLayerPrefs[layer.name] ?: VectorLayerPrefs.Flags()
+                                val shapeType = meta?.shapeType ?: rt?.store?.shapeType ?: 0
+                                val featureCount = meta?.featureCount ?: rt?.store?.featureCount ?: 0
+                                LayerRow(
+                                    icon = shapeIcon(shapeType),
+                                    name = layer.name,
+                                    visible = flags.visible,
+                                    onToggleVisible = {
+                                        onVectorLayerVisibleChange(layer.name, !flags.visible)
+                                    },
+                                    checked = flags.selectable,
+                                    onToggleChecked = {
+                                        onVectorLayerSelectableChange(layer.name, !flags.selectable)
+                                    },
+                                    menu = buildList {
+                                        add(LayerMenuItem("图层信息") {
+                                            info = LayerInfo(
+                                                title = layer.name,
+                                                rows = buildList {
+                                                    add("类型" to LayerPanelRules.shapeKindLabel(shapeType))
+                                                    add("要素总数" to "$featureCount")
+                                                    val crsLabel = meta?.crsLabel?.takeIf { it.isNotBlank() }
+                                                    if (crsLabel != null) add("坐标系" to crsLabel)
+                                                    add("状态" to when {
+                                                        featureCount == 0 -> "空层（块3手绘开放）"
+                                                        meta?.collectable == true -> "可采集（2a-3 只读展示，块3 写回开放）"
+                                                        else -> "只读：${meta?.blockReason ?: "不可采集"}"
+                                                    })
+                                                    add(
+                                                        "图斑 ID 字段" to (rt?.idField?.ifBlank { null }
+                                                            ?: meta?.nameField ?: "未设置")
+                                                    )
+                                                }
+                                            )
+                                        })
+                                        if (rt != null) {
+                                            add(LayerMenuItem(
+                                                label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
+                                                    photoCountOf(layer.name)
+                                                ),
+                                                enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
+                                                    photoCountOf(layer.name)
+                                                )
+                                            ) {
+                                                val photos = photoCountOf(layer.name)
+                                                if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
+                                                    idFieldLockHint =
+                                                        com.example.xiaofucamera.core.IdFieldLockRules
+                                                            .lockedMessage(photos)
+                                                } else {
+                                                    onVectorLayerFieldClick(rt)
+                                                }
+                                            })
+                                            add(LayerMenuItem("定位") { onFlyToLayer(rt) })
+                                        }
+                                        add(LayerMenuItem(
+                                            label = com.example.xiaofucamera.core.LayerRenameRules
+                                                .entryLabel(photoCountOf(layer.name)),
+                                            enabled = com.example.xiaofucamera.core.LayerRenameRules
+                                                .entryEnabled(photoCountOf(layer.name))
+                                        ) {
+                                            val photos = photoCountOf(layer.name)
+                                            if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
+                                                renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
+                                                    .lockedMessage(photos)
+                                            } else {
+                                                renameTarget = RenameTarget(
+                                                    current = layer.name,
+                                                    existing = layers.map { it.name } +
+                                                        vectorLayers.map { it.layerName },
+                                                    onConfirm = { onLayerRename(layer, it) },
+                                                )
+                                            }
+                                        })
+                                        add(LayerMenuItem("移除图层", destructive = true) {
+                                            onLayerRemove(layer)
+                                        })
+                                    }
+                                )
+                                return@forEach
+                            }
                             // 批复三：KML/KMZ 补齐与 SHP 一致的模板——眼睛（渲染）与勾选（点选/拍照）
                             // 是两个语义，共用同一份偏好表（按图层名），互不顶替。
                             val legacyFlags = vectorLayerPrefs[layer.name] ?: VectorLayerPrefs.Flags()

@@ -1,19 +1,20 @@
 package com.example.xiaofucamera.core
 
 /**
- * 地图底部按钮栏的布局与可用性规则（v0.2.3 第 4 件；R59 / R1 块1 改写为三态）。
+ * 地图底部按钮栏的布局与可用性规则（v0.2.3 第 4 件；R59 / R1 块1 改写；块2a-3 拍板 F 收口）。
  *
  * 按钮清单由 [actions] 一处给出，以后加按钮只往清单里追加条目并补图标，
  * 渲染层（MapBottomBar）不用改结构。
  *
- * R1（块1，JonyMap）拍板口径：
- * - 底栏**常驻**「采集」（不叫「编辑」）：未选中 `[采集]`；选中 `[属性, 采集]`；
- * - 属性仍走选中上下文栏（属性页需要"层名 + 要素下标"才能取到属性，该层不在了就置灰）；
- * - **不做底栏常驻编辑**（加点/线/面/撤销/保存不放底栏；采集态由采集工具栏接管，底栏不出现）。
+ * 块2a-3（2026-12-21 拍板 F）口径：
+ * - 底栏**不再放采集**：未选中 → 空清单（底栏不渲染）；选中 → 仅 `[属性]`；
+ * - 「采集」入口改为**左下悬浮单钮**（高度与右下「拍照」一致，见 [CollectMenuRules]），
+ *   采集态在左下方展开竖排 5 钮菜单；
+ * - 「属性」仍依赖选中图斑 + 所属图层仍在（层被移除时置灰）；
+ * - 采集态不渲染底栏（由采集菜单接管），本函数不表达采集态。
  *
- * r52：**不再限定 SHP 直读层**。旧实现只认 `vectorLayers`（SHP），KML/KMZ 渲染层
- * 明明有 `extendedData` 属性却按钮永远灰着——真机表现是"点了属性没反应"。
- * 现在判据改为"这个选中图斑有没有可解析属性来源的图层"（SHP 直读 或 KML 渲染层）。
+ * r52：**不再限定 SHP 直读层**。判据 = "这个选中图斑有没有可解析属性来源的图层"
+ * （SHP 直读 或 KML 渲染层）。
  */
 object MapBottomBarRules {
 
@@ -21,7 +22,10 @@ object MapBottomBarRules {
 
     const val LABEL_ATTRIBUTE = "属性"
 
-    /** 采集入口（块1 常驻）。点开底部弹可编辑图层选择栏（见 MapCollectRules）。 */
+    /**
+     * 采集入口 id/文案常量保留（菜单/图标映射复用）；**不再出现在底栏清单**。
+     * 左下悬浮采集钮见 [CollectMenuRules]。
+     */
     const val ACTION_COLLECT = "collect"
 
     const val LABEL_COLLECT = "采集"
@@ -36,23 +40,18 @@ object MapBottomBarRules {
     /**
      * 底栏清单（顺序即显示顺序）。
      *
-     * - 常态·未选中 → `[采集]`（常驻）；
-     * - 常态·选中 → `[属性, 采集]`；
-     * - 采集态：调用方不渲染底栏（由 CollectToolbar 接管），本函数不表示采集态。
-     *
-     * 预留口径：后续按钮在此追加，**不改变**本函数签名——参数不够时加带默认值的形参，
-     * 渲染层仍只认 `List<Action>`。
+     * - 常态·未选中 → 空（底栏不渲染）；
+     * - 常态·选中 → `[属性]`；
+     * - 采集态：调用方不渲染底栏（由左下采集菜单接管），本函数不表示采集态。
      */
     fun actions(hasSelectedSpot: Boolean, hasAttributeLayer: Boolean): List<Action> {
-        val collect = Action(id = ACTION_COLLECT, label = LABEL_COLLECT, enabled = true)
-        if (!hasSelectedSpot) return listOf(collect)
+        if (!hasSelectedSpot) return emptyList()
         return listOf(
             Action(
                 id = ACTION_ATTRIBUTE,
                 label = LABEL_ATTRIBUTE,
                 enabled = attributeEnabled(hasSelectedSpot, hasAttributeLayer)
-            ),
-            collect,
+            )
         )
     }
 }

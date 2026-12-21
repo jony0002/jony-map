@@ -47,4 +47,9 @@ data class MapLayer(
      * 这与 `label` 的定位一致：都是"挂在图层上的用户配置"，不写回要素本身。
      */
     val symbol: SymbolSet? = null,
+    /**
+     * SHP 层扫描元数据（块2a-3）。仅 SHP 层有值；旧 `map_layers.json` 缺省 null，
+     * 启动扫描（[com.example.xiaofucamera.core.layer.LayerRegistry]）时按磁盘 sidecar 回填。
+     */
+    val shpMeta: ShpLayerMeta? = null,
 )
