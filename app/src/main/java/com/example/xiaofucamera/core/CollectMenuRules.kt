@@ -22,9 +22,13 @@ object CollectMenuRules {
     const val PHOTO_BUTTON_END_DP = 12
     const val PHOTO_BUTTON_BOTTOM_DP = 72
 
-    /** 底部工具面板行高：图层选择行 50dp、工具横排行 48dp（MapZone fragment_create_tools 口径）。 */
-    const val PANEL_LAYER_ROW_DP = 50
-    const val PANEL_TOOLS_ROW_DP = 48
+    /**
+     * 底部工具面板行高：图层选择行 44dp、工具横排行 42dp。
+     * 12-22 追加拍板：整体压低——「尽量像 MapZone 一样低一点，不要这么高」
+     * （低于 MapZone fragment_create_tools 名义 50/48，收紧行内 padding 后视觉更矮）。
+     */
+    const val PANEL_LAYER_ROW_DP = 44
+    const val PANEL_TOOLS_ROW_DP = 42
 
     /** 采集按钮高度是否与拍照按钮一致（同一 bottom 留白 → 底边同高）。 */
     fun sameHeightAsPhotoButton(): Boolean =

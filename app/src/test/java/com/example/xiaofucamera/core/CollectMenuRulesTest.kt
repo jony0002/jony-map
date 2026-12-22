@@ -17,9 +17,9 @@ class CollectMenuRulesTest {
         assertFalse(CollectMenuRules.menuVisible(collecting = false))
         assertTrue(CollectMenuRules.sameHeightAsPhotoButton())
         assertEquals(CollectMenuRules.COLLECT_BUTTON_BOTTOM_DP, CollectMenuRules.PHOTO_BUTTON_BOTTOM_DP)
-        // 面板行高对齐 MapZone fragment_create_tools：图层行 50dp、工具行 48dp
-        assertEquals(50, CollectMenuRules.PANEL_LAYER_ROW_DP)
-        assertEquals(48, CollectMenuRules.PANEL_TOOLS_ROW_DP)
+        // 面板行高（12-22 追加拍板压低）：图层行 44dp、工具行 42dp，低于 MapZone 名义 50/48
+        assertEquals(44, CollectMenuRules.PANEL_LAYER_ROW_DP)
+        assertEquals(42, CollectMenuRules.PANEL_TOOLS_ROW_DP)
         assertEquals("采集", CollectMenuRules.LABEL_COLLECT)
     }
 

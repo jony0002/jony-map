@@ -44,12 +44,13 @@ internal val CollectPanelBg = Color(0xFF0C1410).copy(alpha = 0.82f)
 /**
  * 采集态底部工具面板（2026-12-22 拍板，对齐 MapZone `fragment_create_tools` 结构）：
  *
- * - 上层行（50dp）= 图层选择：几何类型图标 + 目标层名 + 下拉 ▼（整行点击弹选层栏换层）；
+ * - 上层行（44dp）= 图层选择：几何类型图标 + 目标层名 + 下拉 ▼（整行点击弹选层栏换层）；
  *   面板右上角 = 关闭 ✕（点击等同「完成」：草稿非空先提交写回，成功后退出采集态）；
- * - 下层行（48dp）= 工具横排：手绘 / 轨迹 / 中心 / 回退 / 完成，图标在上文字在下，
+ * - 下层行（42dp）= 工具横排：手绘 / 轨迹 / 中心 / 回退 / 完成，图标在上文字在下，
  *   顺序/可用性沿用 [MapCollectRules.toolbar]；禁用项整体降透明度。
  *
  * 视觉：整条深色半透明底（[CollectPanelBg]），贴屏幕底边并延伸到导航条之下。
+ * 12-22 追加拍板：整体压低（44/42，行内 padding 收紧）——「尽量像 MapZone 一样低一点」。
  */
 @Composable
 fun CollectPanel(
@@ -116,12 +117,11 @@ fun CollectPanel(
                     .clickable(onClick = onClose)
             )
         }
-        // 下层：工具横排行
+        // 下层：工具横排行（压低：无行级垂直 padding，靠 item 内容自适应）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = CollectMenuRules.PANEL_TOOLS_ROW_DP.dp)
-                .padding(vertical = 4.dp),
+                .heightIn(min = CollectMenuRules.PANEL_TOOLS_ROW_DP.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tools.forEach { tool ->
@@ -144,22 +144,21 @@ private fun CollectToolItem(
     val tint = Color.White.copy(alpha = if (tool.enabled) 0.92f else 0.30f)
     Column(
         modifier = modifier
-            .clickable(enabled = tool.enabled) { onTool(tool.id) }
-            .padding(vertical = 4.dp),
+            .clickable(enabled = tool.enabled) { onTool(tool.id) },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             iconOf(tool.id),
             contentDescription = tool.label,
             tint = tint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(18.dp)
         )
         Text(
             text = tool.label,
             color = tint,
             fontSize = 10.sp,
             maxLines = 1,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = 1.dp)
         )
     }
 }
