@@ -21,6 +21,8 @@ class CollectMenuRulesTest {
         assertEquals(44, CollectMenuRules.PANEL_LAYER_ROW_DP)
         assertEquals(42, CollectMenuRules.PANEL_TOOLS_ROW_DP)
         assertEquals("采集", CollectMenuRules.LABEL_COLLECT)
+        // 12-22 拍板修订：面板打开未选层时图层行占位文案（MapZone status_layer_none 原文）
+        assertEquals("未设置当前编辑图层", CollectMenuRules.LABEL_NO_TARGET)
     }
 
     @Test

@@ -14,6 +14,9 @@ object CollectMenuRules {
 
     const val LABEL_COLLECT = "采集"
 
+    /** 12-22 拍板修订：采集面板打开但未选编辑图层时，图层行显示的占位文案（MapZone status_layer_none 原文）。 */
+    const val LABEL_NO_TARGET = "未设置当前编辑图层"
+
     /** 左下悬浮采集按钮：start 留白 12dp、bottom 留白 72dp（与右下拍照组同高）。 */
     const val COLLECT_BUTTON_START_DP = 12
     const val COLLECT_BUTTON_BOTTOM_DP = 72

@@ -297,9 +297,23 @@ fun MapScreen(
     var collectTargetId by remember { mutableStateOf<String?>(null) }
     val collecting = collectTargetId != null
     val collectTargetLayer = collectTargetId?.let { id -> layers.firstOrNull { it.id == id } }
+    // 12-22 拍板修订：编辑入口 = MapZone 式两层工具面板，点「采集」钮直接弹面板；
+    // 上层行选编辑图层（下拉=图层管理器里眼睛打开的可采 SHP 层），未选层显示「未设置当前编辑图层」。
+    // collectUiOpen = 面板已打开（可能还没选层）；collectTargetId != null 才算进入采集逻辑。
+    val collectableShpOptions = MapCollectRules
+        .editDropdownLayers(layers) { layer ->
+            layer.isVisible && (vectorLayerPrefs[layer.name]?.visible ?: true)
+        }
+        .map { CollectLayerOption(it.id, it.name, it.shpMeta?.geometryType) }
+    var collectUiOpen by remember { mutableStateOf(false) }
+    // 采集态换层且草稿非空 → 先确认放弃（MapZone 原文案），确认后才切目标
+    var pendingCollectSwitchId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(collectTargetId, layers) {
         val id = collectTargetId ?: return@LaunchedEffect
-        if (layers.none { it.id == id }) collectTargetId = null
+        if (layers.none { it.id == id }) {
+            collectTargetId = null
+            collectUiOpen = false
+        }
     }
     // 块3：手绘草稿（绘制态 + 已落顶点）；切换/退出目标层即清空，避免串层
     var drawMode by remember { mutableStateOf(false) }
@@ -1260,6 +1274,24 @@ fun MapScreen(
         )
     }
 
+    // 12-22 拍板修订：采集态换层且草稿非空 → 先确认放弃（MapZone CreateToolFragment.k0 原文案）
+    pendingCollectSwitchId?.let { targetId ->
+        AlertDialog(
+            onDismissRequest = { pendingCollectSwitchId = null },
+            title = { Text("切换编辑图层") },
+            text = { Text("图形采编中，是否放弃本次正在编辑的图形？") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingCollectSwitchId = null
+                    collectTargetId = targetId
+                }) { Text("放弃并切换") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCollectSwitchId = null }) { Text("继续编辑") }
+            }
+        )
+    }
+
     // 唯一值预检：重复值拒绝（不可绕过——ID 重复会让归档/高亮/属性全部错位）
     fieldReject?.let { reject ->
         AlertDialog(
@@ -2048,7 +2080,7 @@ fun MapScreen(
                         )
                     }
             }
-            if (!collecting) {
+            if (!collectUiOpen) {
                 FloatingCircleButton(
                     icon = Icons.Default.Layers,
                     contentDescription = "图层管理",
@@ -2104,7 +2136,7 @@ fun MapScreen(
 
                 // 块2a-3（拍板 F）/ 12-22 拍板：左下悬浮「采集」单钮——深色半透明底
                 // （与「属性」底栏同款口径，见 CollectPanelBg），不再用白底
-                if (CollectMenuRules.collectButtonVisible(collecting)) {
+                if (CollectMenuRules.collectButtonVisible(collectUiOpen)) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -2120,9 +2152,15 @@ fun MapScreen(
                             CollectMenuRules.LABEL_COLLECT,
                             tint = Color.White.copy(alpha = 0.92f)
                         ) {
-                            // 12-22 拍板：采集目标层从图层管理现有层里选（独立选层弹窗已删）
-                            showLayerPanel = true
-                            onPhotoMarkRefresh()
+                            // 12-22 拍板修订：点「采集」直接弹两层工具面板（不再有独立选层下拉）；
+                            // 可采可见 SHP 层为空（眼睛全关/无可采层）→ 只提示，不弹面板
+                            if (collectableShpOptions.isEmpty()) {
+                                Toast.makeText(
+                                    context, MapCollectRules.NO_EDITABLE_LAYER_HINT, Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                collectUiOpen = true
+                            }
                         }
                     }
                 }
@@ -2154,17 +2192,22 @@ fun MapScreen(
                 } else {
                     val target = collectTargetLayer
                     when (CollectAppendFlowRules.onDoneClick(drawMode, draftPoints.size)) {
-                        CollectAppendFlowRules.DoneAction.EXIT -> collectTargetId = null
+                        CollectAppendFlowRules.DoneAction.EXIT -> {
+                            collectTargetId = null
+                            collectUiOpen = false
+                        }
                         CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT -> {
                             drawMode = false
                             draftPoints = emptyList()
                             mapView.invalidate()
                             collectTargetId = null
+                            collectUiOpen = false
                         }
                         CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT -> {
                             if (target == null || target.type != LayerType.SHP) {
-                                // 无可写目标（理论不可达）：按空草稿退出，不写文件
+                                // 无可写目标：按空草稿退出，不写文件
                                 collectTargetId = null
+                                collectUiOpen = false
                             } else {
                                 val type = target.shpMeta?.geometryType ?: FeatureType.POINT
                                 val submitting = draftPoints
@@ -2184,6 +2227,7 @@ fun MapScreen(
                                             draftPoints = emptyList()
                                             mapView.invalidate()
                                             collectTargetId = null
+                                            collectUiOpen = false
                                             android.util.Log.i(
                                                 "XC_Append",
                                                 "ui_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
@@ -2212,7 +2256,7 @@ fun MapScreen(
                 }
             }
 
-            if (!collecting) {
+            if (!collectUiOpen) {
                 MapBottomBar(
                     actions = MapBottomBarRules.actions(
                         hasSelectedSpot = selectedSpot != null,
@@ -2221,9 +2265,15 @@ fun MapScreen(
                     ),
                     onAction = { actionId ->
                         if (actionId == MapBottomBarRules.ACTION_COLLECT) {
-                            // 12-22 拍板：同「采集」钮——打开图层管理面板选可采层
-                            showLayerPanel = true
-                            onPhotoMarkRefresh()
+                            // 12-22 拍板修订：底栏「采集」同采集钮——直接弹两层工具面板；
+                            // 可采可见 SHP 层为空 → 只提示，不弹面板
+                            if (collectableShpOptions.isEmpty()) {
+                                Toast.makeText(
+                                    context, MapCollectRules.NO_EDITABLE_LAYER_HINT, Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                collectUiOpen = true
+                            }
                         }
                         if (actionId == MapBottomBarRules.ACTION_ATTRIBUTE) {
                             val sel = selectedSpot
@@ -2266,8 +2316,10 @@ fun MapScreen(
                 // 上层行=图层选择（几何图标+层名+下拉，点击弹选层栏换层；右上角 ✕ 关闭），
                 // 下层行=工具横排；「完成」与 ✕ 同走 finishCollect（草稿非空先提交写回再退出）
                 CollectPanel(
-                    targetLayerName = collectTargetLayer?.name,
+                    targetLayerName = collectTargetLayer?.name
+                        ?: CollectMenuRules.LABEL_NO_TARGET,
                     geometryType = collectTargetLayer?.shpMeta?.geometryType,
+                    layerOptions = collectableShpOptions,
                     tools = CollectMenuRules.menu(
                         hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints)
                     ),
@@ -2275,7 +2327,11 @@ fun MapScreen(
                         val target = collectTargetLayer
                         when (toolId) {
                             MapCollectRules.CollectToolId.DRAW -> {
-                                if (target == null || target.type != LayerType.SHP) {
+                                if (target == null) {
+                                    Toast.makeText(
+                                        context, CollectAppendFlowRules.HINT_NO_TARGET, Toast.LENGTH_SHORT
+                                    ).show()
+                                } else if (target.type != LayerType.SHP) {
                                     Toast.makeText(
                                         context, CollectAppendFlowRules.HINT_ONLY_SHP, Toast.LENGTH_SHORT
                                     ).show()
@@ -2325,10 +2381,15 @@ fun MapScreen(
                             MapCollectRules.CollectToolId.DONE -> finishCollect()
                         }
                     },
-                    // 12-22 拍板：图层行 ▼ = 打开图层管理面板换目标层（草稿由 collectTargetId effect 清空）
-                    onLayerRowClick = {
-                        showLayerPanel = true
-                        onPhotoMarkRefresh()
+                    // 12-22 拍板修订：图层行 ▼ = MapZone 式下拉选层（可采 SHP 层）；
+                    // 草稿非空先确认放弃（MapZone「图形采编中，是否放弃本次正在编辑的图形？」），
+                    // 确认后才切目标（草稿由 LaunchedEffect(collectTargetId) 清空）
+                    onSelectLayer = { option ->
+                        if (CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints)) {
+                            pendingCollectSwitchId = option.id
+                        } else {
+                            collectTargetId = option.id
+                        }
                     },
                     onClose = finishCollect,
                     modifier = Modifier
@@ -2445,12 +2506,6 @@ fun MapScreen(
                     vectorWorkBusy = vectorLayerBusy,
                     annotationOverlayEnabled = annotationOverlayEnabled,
                     onDismiss = { showLayerPanel = false },
-                    // 12-22 拍板：可采层「采集」入口——设为采集目标并进入采集态
-                    //（采集态中点击 = 换目标层，草稿由 LaunchedEffect(collectTargetId) 清空）
-                    onCollectLayer = { layer ->
-                        showLayerPanel = false
-                        collectTargetId = layer.id
-                    },
                     // 块1（R1，B1-8）/ 块2a-1（R3 拍板）：新建 = 空 SHP 文件组（JonyMap/data/<图层>/ 六件）
                     // + 立即加入内存注册表；不生成 GeoJSON / SQLite（2a-2 才做缓存）。
                     onNewLayer = { draft ->

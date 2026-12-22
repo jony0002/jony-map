@@ -146,4 +146,49 @@ class MapCollectRulesTest {
         )
         assertNotNull(tools.first { it.id == MapCollectRules.CollectToolId.CENTER })
     }
+
+    // 12-22 拍板修订：编辑下拉只列眼睛打开的可采 SHP 层；全关时上层提示「没有可以编辑的图层」
+    @Test
+    fun `C-10 编辑下拉只列眼睛打开的可采SHP层`() {
+        val visibleShp = MapLayer(
+            name = "开着眼睛的SHP",
+            type = LayerType.SHP,
+            isVisible = true,
+            features = listOf(
+                MapFeature(
+                    name = "点1",
+                    type = FeatureType.POINT,
+                    coordinates = listOf(GeoCoordinate(30.0, 120.0))
+                )
+            )
+        )
+        val hiddenShp = visibleShp.copy(name = "关着眼睛的SHP", isVisible = false)
+        val hiddenEmptyShp = MapLayer(
+            name = "关眼空SHP", type = LayerType.SHP, isVisible = false, features = emptyList()
+        )
+        val kml = MapLayer(name = "kml", type = LayerType.KML, isVisible = true)
+        val geo = MapLayer(name = "geo", type = LayerType.GEOJSON, isVisible = true)
+        val all = listOf(hiddenShp, hiddenEmptyShp, kml, geo, visibleShp)
+        // 只有眼睛打开的可采 SHP 进下拉（GEOJSON/KML 不列）
+        assertEquals(
+            listOf("开着眼睛的SHP"),
+            MapCollectRules.editDropdownLayers(all).map { it.name }
+        )
+        // SHP 眼睛状态存 VectorLayerPrefs（按层名）——经 isVisibleOf 注入：
+        // 5 个 SHP 全部眼睛关闭 → 空列表（上层据此提示「没有可以编辑的图层」）
+        val prefsOf = mapOf(
+            "开着眼睛的SHP" to com.example.xiaofucamera.data.spot.VectorLayerPrefs.Flags(visible = true)
+        )
+        val withPrefs = listOf(visibleShp, hiddenShp, hiddenEmptyShp)
+        assertEquals(
+            listOf("开着眼睛的SHP"),
+            MapCollectRules.editDropdownLayers(withPrefs) { prefsOf[it.name]?.visible ?: false }
+                .map { it.name }
+        )
+        // 全关 → 空列表
+        assertTrue(
+            MapCollectRules.editDropdownLayers(withPrefs) { false }.isEmpty()
+        )
+        assertEquals("没有可以编辑的图层", MapCollectRules.NO_EDITABLE_LAYER_HINT)
+    }
 }

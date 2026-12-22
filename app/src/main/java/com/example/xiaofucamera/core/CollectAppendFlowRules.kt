@@ -24,6 +24,9 @@ object CollectAppendFlowRules {
 
     const val HINT_START_DRAW = "点选顶点，点「完成」保存"
     const val HINT_ONLY_SHP = "仅 SHP 数据层支持追加"
+
+    /** 12-22 拍板修订：采集面板已打开但未选编辑图层时点手绘的提示（MapZone 流程=先选层）。 */
+    const val HINT_NO_TARGET = "请先选择编辑图层"
     const val HINT_WRITING = "正在写入，请稍候"
 
     sealed class DrawAction {

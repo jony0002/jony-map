@@ -170,12 +170,6 @@ fun LayerManagerPanel(
     onNewLayer: (LayerDraft) -> Unit = {},
     onExportLayer: (MapLayer) -> Unit = {},
     onAddFromLibrary: () -> Unit = {},
-    /**
-     * 12-22 拍板：可采层的「采集」菜单入口——采集目标层直接从图层管理现有层里选
-     * （独立「选择采集图层」弹窗删除）。仅对 [com.example.xiaofucamera.core.MapCollectRules]
-     * 判定可采的层出现（点/线/面 SHP + GeoJSON；灰层不出现）。
-     */
-    onCollectLayer: (MapLayer) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val panelBg = MaterialTheme.colorScheme.surface
@@ -356,10 +350,8 @@ fun LayerManagerPanel(
                                         onVectorLayerSelectableChange(layer.name, !flags.selectable)
                                     },
                                     menu = buildList {
-                                        // 12-22 拍板：可采层首位「采集」——编辑目标层从图层管理现有层里选
-                                        if (com.example.xiaofucamera.core.MapCollectRules.isCollectable(layer)) {
-                                            add(LayerMenuItem("采集") { onCollectLayer(layer) })
-                                        }
+                                        // 12-22 拍板修订：图层管理行菜单不再放「采集」入口——
+                                        // 编辑目标层统一走 MapZone 式下拉选层（采集钮/底栏/面板图层行）
                                         add(LayerMenuItem("图层信息") {
                                             info = LayerInfo(
                                                 title = layer.name,
@@ -439,10 +431,8 @@ fun LayerManagerPanel(
                                     onVectorLayerSelectableChange(layer.name, !legacyFlags.selectable)
                                 },
                                 menu = buildList {
-                                    // 12-22 拍板：GeoJSON 恒可采（空层首要素定类型）——「采集」首位
-                                    if (layer.type == LayerType.GEOJSON) {
-                                        add(LayerMenuItem("采集") { onCollectLayer(layer) })
-                                    }
+                                    // 12-22 拍板修订：行菜单不放「采集」——编辑入口统一走下拉选层
+                                    //（GeoJSON 恒可采的判定口径保留在 MapCollectRules.isCollectable）
                                     add(LayerMenuItem("图层信息") {
                                         info = LayerInfo(
                                             title = layer.name,

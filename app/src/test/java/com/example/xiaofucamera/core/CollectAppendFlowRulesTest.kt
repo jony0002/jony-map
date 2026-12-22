@@ -152,4 +152,9 @@ class CollectAppendFlowRulesTest {
         assertEquals(listOf(a, b, c, d), pts)
         assertFalse(pts.first() == pts.last())
     }
+    // 12-22 拍板修订：面板已开未选层时点手绘的提示（MapZone 流程=先选层再画）
+    @Test
+    fun `A-7 未选目标层点手绘提示先选层`() {
+        assertEquals("请先选择编辑图层", CollectAppendFlowRules.HINT_NO_TARGET)
+    }
 }

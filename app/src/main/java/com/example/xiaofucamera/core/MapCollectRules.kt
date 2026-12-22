@@ -47,6 +47,12 @@ object MapCollectRules {
     const val GO_LAYER_MANAGER = "去图层管理"
 
     /**
+     * 12-22 拍板修订（编辑下拉=地图显示的可采 SHP 层）：加载的 SHP 层眼睛全部关闭时，
+     * 点编辑按钮的提示文案（用户拍板原文）。
+     */
+    const val NO_EDITABLE_LAYER_HINT = "没有可以编辑的图层"
+
+    /**
      * 可编辑图层（选层栏展示范围）：GEOJSON + 新建 SHP 层；KML/KMZ/PHOTO/SPOT_PACK 不列。
      * 注意：进入列表 ≠ 可选——SHP 空层不可选，见 [isCollectable] / [unavailableHint]。
      */
@@ -63,6 +69,19 @@ object MapCollectRules {
         LayerType.SHP -> layer.shpMeta?.collectable ?: layer.features.isNotEmpty()
         else -> false
     }
+
+    /**
+     * 12-22 拍板修订：编辑下拉的图层范围 = 图层管理器里**眼睛打开**（地图显示中）的
+     * 可采 SHP 层。MapZone `ShowEditableLayersPopupWindow` 同口径（G() 可编辑 + v() 可见）——
+     * 用户拍板：加载 5 个 SHP 全部眼睛关闭时，点编辑按钮提示「没有可以编辑的图层」。
+     * [isVisibleOf] 由调用方注入：SHP 层的眼睛状态存 [com.example.xiaofucamera.data.spot.VectorLayerPrefs]
+     * （按层名），不在 [MapLayer.isVisible] 上。
+     */
+    fun editDropdownLayers(
+        layers: List<MapLayer>,
+        isVisibleOf: (MapLayer) -> Boolean = { it.isVisible },
+    ): List<MapLayer> =
+        layers.filter { it.type == LayerType.SHP && isVisibleOf(it) && isCollectable(it) }
 
     /**
      * 不可选原因提示（null = 可选或无提示）。块2a-3：SHP 优先读扫描元数据 [MapLayer.shpMeta]；

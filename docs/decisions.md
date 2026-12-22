@@ -235,3 +235,13 @@
   7. 基线 42/42 复核 0 diff；测试层 paneltest 经用户拍板删除，设备恢复 7 层 42 文件。
 - **质量门**：定向单测过 → 全量 **229 文件 / 2198 例 / 0 失败 / 0 错误 / 2 skipped** → assembleRelease → zipalign → apksigner → sha256 `9eb48c37faf16bfde589f784900d7e089b26bd6596c098387d3a548fc940aa77`（`JonyMap-1.0.0-panel2.apk`）。commit `2d569f7`，LOCAL=REMOTE ✓。
 - **真机趟插曲（如实记）**：① 真机 big1500 层 11:29:54 被人工写回 1 个点（上轮跑完后有人用过 app），经用户确认恢复 d006 原件后复验；② 手机两度进 PIN 安全锁屏（screencap 因此 0 字节），解锁后续跑；③ 列表遗留幻影层 t1500（SHP 点/1500 要素/源文件已不在 /sdcard/JonyMap/data，上轮真机趟 dump_real10 已存在）——非本轮改版引入，留观察项。
+
+### 2.15 2026-12-22 下午追加拍板四条（编辑入口对齐 MapZone 最终形态）· 质量门 · 真机复验关账
+
+- **拍板一：编辑下拉只读「地图上眼睛打开」的可采 SHP 层**（用户：不是所有加载的 shp，是眼睛打开的；全关时点编辑提示「没有可以编辑的图层」）。落码：`MapCollectRules.editDropdownLayers(layers, isVisibleOf)`——可见性注入 `VectorLayerPrefs.Flags.visible`（SHP 眼睛按层名存 prefs，不在 MapLayer.isVisible）；空列表 toast=`NO_EDITABLE_LAYER_HINT`（原文「没有可以编辑的图层」）。MapZone 口径对齐：`ShowEditableLayersPopupWindow` 只列 `G()+v()`。
+- **拍板二：点「采集」钮直接弹两层工具面板，独立下拉选层面板删除**（用户：单独的选择面板多余；跟 MapZone 一样直接出两层面板，上面一层选编辑图层）。落码：新增 `collectUiOpen` 状态——点采集钮/底栏采集 → 面板打开（未选层时图层行显示 `CollectMenuRules.LABEL_NO_TARGET`=「未设置当前编辑图层」，MapZone `status_layer_none` 原文）；选层经面板图层行 ▼ 的 `CollectLayerDropdown`（MapZone `ShowEditableLayersPopupWindow` 复刻：宽 200dp、行高 45dp、最多 5 项、行=3dp 选中指示条(蓝 0xFF1191CB)+几何图标+层名）；采集态中有草稿换层先确认（MapZone k0 原文案「图形采编中，是否放弃本次正在编辑的图形？」，继续编辑/放弃并切换）；图层管理器行菜单「采集」项删除（onCollectLayer 参数移除）。
+- **拍板三：眼睛全关时点编辑只弹提示、不弹编辑面板**（用户追加）：空列表 → 仅 toast，`collectUiOpen` 不置位。
+- **拍板四：①下拉/面板图标与图层管理器同一套**（点 Adjust/线 Timeline/面 Square，LayerManagerPanel.shapeIconOfFeatures 同源）——用户：编辑图层图标和图层管理器要一致；**②「未设置当前编辑图层」前面的占位图标去掉**——未选层时图层行只有文字+▼+✕。
+- **单测**：C-10 编辑下拉只列眼睛打开的可采 SHP 层（含 prefs 注入口径 + 全关空列表 + 提示文案钉死）；A-7 未选目标层点手绘提示先选层；U-03 追加 LABEL_NO_TARGET。全量 **2200 例 / 0 失败 / 0 错误 / 2 skipped**。
+- **真机复验（LYA-AL00 / panel4 sha256 `473c1056…3dc5`）**：眼睛全关 → 采集钮 → toast「没有可以编辑的图层」且面板不弹 ✓（p4_t3 截图）；开眼 → 采集钮 → 两层面板直接弹（图层行「未设置当前编辑图层」、行首无图标节点 dump 实证）✓；图层行 ▼ → 下拉只列眼睛打开的可采层 ✓；选 big1500 → 行=◎图标+层名+▼紧跟+✕右缘 ✓；✕ 空草稿退出 ✓；基线 42/42 零差异 ✓。途中误判记录：眼睛「回弹」系面板列表滚动导致固定坐标点错行，prefs 实现无缺陷（VectorLayerPrefs=SharedPreferences+StateFlow，重启后状态保留已实证）。
+- **APK**：`JonyMap-1.0.0-panel4.apk`（最终）为关账包；panel2/panel3/dropdown 为中间迭代包（sha 见 d007/apk_sha256_*.txt）。
