@@ -358,6 +358,14 @@
 - **真机挂账（如实）**：V-1（LYA-AL00 A10 根路径全链路）/V-2（Mate 70 Pro MANAGE+FUSE WAL）/V-3（rtree+GPKG pyogrio 直读）**均未跑**，执行单如实写清，不拿模拟器替代 MANAGE/FUSE 结论。
 - 执行单：`tem/JonyMap/d011/执行单_1.1.0主库阶段1.md`；提交与 LOCAL=REMOTE 核对见 commit 记录。
 
+### 2.28 2026-12-23（早）**阶段 1 暂不关账：V-1/V-2/V-3 挂账 + 文档补句 + 坐标链核实**
+
+- **用户指令**：阶段 1 收 `f0729ae`（LOCAL=REMOTE）但暂不关账。①先排 V-1（LYA-AL00/A10 全链路，证据落 d011/V1/，执行单补 V1 结果）；②V-2 与旧仓 0.8.16 分开跑分开证据不混提，设备不可用如实挂账不得模拟器替代；③V-3 挂账但执行单明确"GPKG 导出未实测，不宣称可直读"；④文档补两句+坐标链核实；⑤**V-1 通过后再议阶段 2**（追加/删除/属性编辑），不跨阶段、不碰旧仓 0.8.16/RTK/ARCore，质量门+LOCAL=REMOTE。
+- **V-1 现状**：2026-12-23 06:36 `adb devices` 空列表，**设备未连待趟**；趟项清单（T1~T10：装包/开 flag/二选一问询/库文件生成/sqlite 只读查/JONYID seq/续传/WKB+srid/渲染点选/map_layers.json 不含主库层/关 flag 零回归/导出回读/库可拉）已写入执行单 §6，连机当天照单。
+- **文档补两句（工单 §4 已落）**：①**flag 关 = SHP 双轨原路径不变**（问询不出现/主库层不加载/map_layers.json 不动，与升级前逐位一致）；②**阶段 1 不做 42 层旧数据迁移，主库只服务新导入层**（存量 SHP 层维持"文件即真相"原路径，批量迁移留池 P-Z）。
+- **坐标链核实（代码级确认）**：源 SHP（.prj）→ `PrjTransform.toWgs84` **一次**（`ShapefileImporter.build`/`SpotGeometryStore.readOriginalRing` 内）→ 4326 经纬度 → `originalRing`（缺失回退 `simplifiedRing`）→ `WkbCodec.encode` 纯几何构造+JTS WKBWriter **零变换** → 原样 WKB 入库；库层 `srid` 按拍板声明 4490。**无二次转换，确认成立**；4490（CGCS2000）与 4326（WGS84）经纬度互用为既有 SHP/渲染/定位链现状语义，椭球差异厘米级低于源数据与定位精度，不构成新误差源。
+- 文档改动随 doc commit 推送（零代码，无重编需要）。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。
