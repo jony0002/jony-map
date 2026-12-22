@@ -6,18 +6,20 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 采集入口/菜单规则单测（块2a-3 拍板 F：U-03 ~ U-06）。 */
+/** 采集入口/菜单规则单测（块2a-3 拍板 F；12-22 面板改版：U-03 ~ U-06）。 */
 class CollectMenuRulesTest {
 
     @Test
-    fun `U-03 常态左下采集单钮_高度与右下拍照一致`() {
+    fun `U-03 常态左下采集单钮_高度与右下拍照一致_面板行高常量`() {
         assertTrue(CollectMenuRules.collectButtonVisible(collecting = false))
         assertFalse(CollectMenuRules.collectButtonVisible(collecting = true))
         assertTrue(CollectMenuRules.menuVisible(collecting = true))
         assertFalse(CollectMenuRules.menuVisible(collecting = false))
         assertTrue(CollectMenuRules.sameHeightAsPhotoButton())
         assertEquals(CollectMenuRules.COLLECT_BUTTON_BOTTOM_DP, CollectMenuRules.PHOTO_BUTTON_BOTTOM_DP)
-        assertEquals(CollectMenuRules.MENU_BOTTOM_DP, CollectMenuRules.PHOTO_BUTTON_BOTTOM_DP)
+        // 面板行高对齐 MapZone fragment_create_tools：图层行 50dp、工具行 48dp
+        assertEquals(50, CollectMenuRules.PANEL_LAYER_ROW_DP)
+        assertEquals(48, CollectMenuRules.PANEL_TOOLS_ROW_DP)
         assertEquals("采集", CollectMenuRules.LABEL_COLLECT)
     }
 
@@ -56,7 +58,5 @@ class CollectMenuRulesTest {
     fun `U-06 采集态只读展示_被隐藏目标层进入强制可见退出恢复`() {
         assertNull(CollectMenuRules.forceVisibleOnEnter(currentVisible = true))
         assertEquals(true, CollectMenuRules.forceVisibleOnEnter(currentVisible = false))
-        assertEquals("采集中", CollectMenuRules.title(null))
-        assertEquals("采集中 · 小班", CollectMenuRules.title("小班"))
     }
 }

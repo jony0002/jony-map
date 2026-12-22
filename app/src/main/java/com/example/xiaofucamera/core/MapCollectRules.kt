@@ -80,13 +80,15 @@ object MapCollectRules {
     fun featureCountOf(layer: MapLayer): Int = layer.shpMeta?.featureCount ?: layer.features.size
 
     /**
-     * 采集态工具栏（块3）。
+     * 采集态工具栏（块3；12-22 完成策略改版）。
      *
-     * - DRAW：已接活（无占位提示；点按切换绘制/提交，规则见 [CollectAppendFlowRules]）；
+     * - DRAW：已接活（无占位提示；绘制开关——进入/暂停保留草稿，
+     *   规则见 [CollectAppendFlowRules.onDrawToolClick]）；
      * - TRACK：占位可点，点击只提示「块3开放」不落点；
      * - CENTER：地图回当前定位居中；
      * - BACK：回退 = 空草稿禁用 / 有草稿撤上一顶点（由调用方传 `hasUndoableDraft`）；
-     * - DONE：退出采集态（有未提交草稿时由 UI 按 [CollectAppendFlowRules.onDoneClick] 拒绝）。
+     * - DONE：写回入口唯一在此——草稿非空 → 提交写回，成功后退出采集态（12-22 拍板，
+     *   失败保草稿留采集态）；空草稿/未绘制直接退出。
      */
     fun toolbar(hasUndoableDraft: Boolean = false): List<CollectTool> = listOf(
         CollectTool(

@@ -294,7 +294,6 @@ fun MapScreen(
     // 块1（R1，UQ-04/UQ-10）：工具 BottomSheet（图例 / 设置 / 关于 / 授权说明）
     var showToolSheet by remember { mutableStateOf(false) }
     // 块1（R1，B1-6/B1-7）：采集态 —— 选层栏 + 目标层（null = 常态）
-    var showCollectPicker by remember { mutableStateOf(false) }
     var collectTargetId by remember { mutableStateOf<String?>(null) }
     val collecting = collectTargetId != null
     val collectTargetLayer = collectTargetId?.let { id -> layers.firstOrNull { it.id == id } }
@@ -2103,7 +2102,8 @@ fun MapScreen(
                     }
                 }
 
-                // 块2a-3（拍板 F）：左下悬浮「采集」单钮（与右下拍照按钮同高：bottom 留白一致）
+                // 块2a-3（拍板 F）/ 12-22 拍板：左下悬浮「采集」单钮——深色半透明底
+                // （与「属性」底栏同款口径，见 CollectPanelBg），不再用白底
                 if (CollectMenuRules.collectButtonVisible(collecting)) {
                     Column(
                         modifier = Modifier
@@ -2112,14 +2112,18 @@ fun MapScreen(
                                 start = CollectMenuRules.COLLECT_BUTTON_START_DP.dp,
                                 bottom = CollectMenuRules.COLLECT_BUTTON_BOTTOM_DP.dp
                             )
-                            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(20.dp))
+                            .background(CollectPanelBg, RoundedCornerShape(20.dp))
                             .padding(4.dp)
                     ) {
                         MapToolButton(
                             Icons.Default.Edit,
                             CollectMenuRules.LABEL_COLLECT,
-                            tint = MaterialTheme.colorScheme.primary
-                        ) { showCollectPicker = true }
+                            tint = Color.White.copy(alpha = 0.92f)
+                        ) {
+                            // 12-22 拍板：采集目标层从图层管理现有层里选（独立选层弹窗已删）
+                            showLayerPanel = true
+                            onPhotoMarkRefresh()
+                        }
                     }
                 }
             }
@@ -2139,6 +2143,75 @@ fun MapScreen(
             val attrMapLayer = selectedSpot?.let { sel ->
                 layers.firstOrNull { it.name == sel.packName }
             }
+            // 12-22 拍板：「完成」钮与面板右上角 ✕ 统一入口——草稿非空（点数 > 0）→
+            // 先提交写回，成功后退出采集态；写回失败保草稿、保持采集态不退出；
+            // 空草稿/未绘制直接退出。写回入口唯一在此（CollectAppendFlowRules A-5c 钉死）。
+            val finishCollect: () -> Unit = {
+                if (appendBusy) {
+                    Toast.makeText(
+                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val target = collectTargetLayer
+                    when (CollectAppendFlowRules.onDoneClick(drawMode, draftPoints.size)) {
+                        CollectAppendFlowRules.DoneAction.EXIT -> collectTargetId = null
+                        CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT -> {
+                            drawMode = false
+                            draftPoints = emptyList()
+                            mapView.invalidate()
+                            collectTargetId = null
+                        }
+                        CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT -> {
+                            if (target == null || target.type != LayerType.SHP) {
+                                // 无可写目标（理论不可达）：按空草稿退出，不写文件
+                                collectTargetId = null
+                            } else {
+                                val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                                val submitting = draftPoints
+                                appendBusy = true
+                                android.util.Log.i(
+                                    "XC_Append",
+                                    "ui_submit layer=${target.name} type=$type points=${submitting.size}"
+                                )
+                                Toast.makeText(
+                                    context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
+                                ).show()
+                                onAppendFeature(target, type, submitting) { result ->
+                                    appendBusy = false
+                                    when (result) {
+                                        is AppendFeatureResult.Appended -> {
+                                            drawMode = false
+                                            draftPoints = emptyList()
+                                            mapView.invalidate()
+                                            collectTargetId = null
+                                            android.util.Log.i(
+                                                "XC_Append",
+                                                "ui_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
+                                            )
+                                            Toast.makeText(
+                                                context,
+                                                CollectAppendFlowRules.submitHint(result.featureCount),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        is AppendFeatureResult.Rejected -> {
+                                            // 写回失败：保留草稿、保持采集态（不退出）
+                                            android.util.Log.w(
+                                                "XC_Append",
+                                                "ui_append_rejected layer=${target.name} code=${result.code} reason=${result.message}"
+                                            )
+                                            Toast.makeText(
+                                                context, result.message, Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!collecting) {
                 MapBottomBar(
                     actions = MapBottomBarRules.actions(
@@ -2148,7 +2221,9 @@ fun MapScreen(
                     ),
                     onAction = { actionId ->
                         if (actionId == MapBottomBarRules.ACTION_COLLECT) {
-                            showCollectPicker = true
+                            // 12-22 拍板：同「采集」钮——打开图层管理面板选可采层
+                            showLayerPanel = true
+                            onPhotoMarkRefresh()
                         }
                         if (actionId == MapBottomBarRules.ACTION_ATTRIBUTE) {
                             val sel = selectedSpot
@@ -2187,9 +2262,12 @@ fun MapScreen(
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             } else {
-                // 块2a-3（拍板 F）/ 块3（拍板 ①）：采集态左下竖排 5 钮菜单
-                CollectMenu(
+                // 12-22 拍板：采集态底部通栏工具面板（MapZone fragment_create_tools 结构）
+                // 上层行=图层选择（几何图标+层名+下拉，点击弹选层栏换层；右上角 ✕ 关闭），
+                // 下层行=工具横排；「完成」与 ✕ 同走 finishCollect（草稿非空先提交写回再退出）
+                CollectPanel(
                     targetLayerName = collectTargetLayer?.name,
+                    geometryType = collectTargetLayer?.shpMeta?.geometryType,
                     tools = CollectMenuRules.menu(
                         hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints)
                     ),
@@ -2206,64 +2284,27 @@ fun MapScreen(
                                         context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
                                     ).show()
                                 } else {
-                                    when (CollectAppendFlowRules.onDrawToolClick(drawMode, draftPoints.size)) {
+                                    // 手绘钮 = 绘制开关（12-22 拍板）：进入保留草稿继续追加；
+                                    // 暂停保留草稿不写回——写回入口唯一在「完成」/✕（finishCollect）
+                                    when (CollectAppendFlowRules.onDrawToolClick(drawMode)) {
                                         CollectAppendFlowRules.DrawAction.Start -> {
                                             drawMode = true
-                                            draftPoints = emptyList()
                                             mapView.invalidate()
                                             android.util.Log.i(
                                                 "XC_Append",
-                                                "ui_draw_start layer=${target.name} type=${target.shpMeta?.geometryType}"
+                                                "ui_draw_start layer=${target.name} type=${target.shpMeta?.geometryType} draft=${draftPoints.size}"
                                             )
                                             Toast.makeText(
                                                 context, CollectAppendFlowRules.HINT_START_DRAW, Toast.LENGTH_SHORT
                                             ).show()
                                         }
-                                        CollectAppendFlowRules.DrawAction.StopNoWrite -> {
+                                        CollectAppendFlowRules.DrawAction.Pause -> {
                                             drawMode = false
-                                            draftPoints = emptyList()
                                             mapView.invalidate()
-                                        }
-                                        CollectAppendFlowRules.DrawAction.Submit -> {
-                                            val type = target.shpMeta?.geometryType ?: FeatureType.POINT
-                                            val submitting = draftPoints
-                                            appendBusy = true
                                             android.util.Log.i(
                                                 "XC_Append",
-                                                "ui_submit layer=${target.name} type=$type points=${submitting.size}"
+                                                "ui_draw_pause layer=${target.name} draft=${draftPoints.size}"
                                             )
-                                            Toast.makeText(
-                                                context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
-                                            ).show()
-                                            onAppendFeature(target, type, submitting) { result ->
-                                                appendBusy = false
-                                                when (result) {
-                                                    is AppendFeatureResult.Appended -> {
-                                                        drawMode = false
-                                                        draftPoints = emptyList()
-                                                        mapView.invalidate()
-                                                        android.util.Log.i(
-                                                            "XC_Append",
-                                                            "ui_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
-                                                        )
-                                                        Toast.makeText(
-                                                            context,
-                                                            CollectAppendFlowRules.submitHint(result.featureCount),
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                    is AppendFeatureResult.Rejected -> {
-                                                        // 写回失败：保留草稿并提示，不退出采集态/绘制态
-                                                        android.util.Log.w(
-                                                            "XC_Append",
-                                                            "ui_append_rejected layer=${target.name} code=${result.code} reason=${result.message}"
-                                                        )
-                                                        Toast.makeText(
-                                                            context, result.message, Toast.LENGTH_LONG
-                                                        ).show()
-                                                    }
-                                                }
-                                            }
                                         }
                                     }
                                 }
@@ -2281,35 +2322,18 @@ fun MapScreen(
                                     mapView.invalidate()
                                 }
                             }
-                            MapCollectRules.CollectToolId.DONE -> {
-                                if (appendBusy) {
-                                    Toast.makeText(
-                                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    when (CollectAppendFlowRules.onDoneClick(drawMode, draftPoints.size)) {
-                                        CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED ->
-                                            Toast.makeText(
-                                                context, CollectAppendFlowRules.HINT_UNCOMMITTED, Toast.LENGTH_SHORT
-                                            ).show()
-                                        CollectAppendFlowRules.DoneAction.EXIT -> collectTargetId = null
-                                        CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT -> {
-                                            drawMode = false
-                                            draftPoints = emptyList()
-                                            mapView.invalidate()
-                                            collectTargetId = null
-                                        }
-                                    }
-                                }
-                            }
+                            MapCollectRules.CollectToolId.DONE -> finishCollect()
                         }
                     },
+                    // 12-22 拍板：图层行 ▼ = 打开图层管理面板换目标层（草稿由 collectTargetId effect 清空）
+                    onLayerRowClick = {
+                        showLayerPanel = true
+                        onPhotoMarkRefresh()
+                    },
+                    onClose = finishCollect,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(
-                            start = CollectMenuRules.MENU_START_DP.dp,
-                            bottom = CollectMenuRules.MENU_BOTTOM_DP.dp
-                        )
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
                 )
             }
 
@@ -2379,25 +2403,8 @@ fun MapScreen(
                     }
                 )
             }
-            // 块1（R1，B1-7）/ 块2a-1（R4 拍板 D）：采集选层栏（GEOJSON + 新建 SHP 层；空 SHP 层置灰提示）
-            if (showCollectPicker) {
-                CollectLayerPicker(
-                    layers = layers,
-                    onPick = { layer ->
-                        showCollectPicker = false
-                        collectTargetId = layer.id
-                    },
-                    onDismiss = { showCollectPicker = false },
-                    onGoLayerManager = {
-                        showCollectPicker = false
-                        showLayerPanel = true
-                        onPhotoMarkRefresh()
-                    },
-                    onUnavailable = { hint ->
-                        Toast.makeText(context, hint, Toast.LENGTH_SHORT).show()
-                    }
-                )
-            }
+            // 12-22 拍板：独立「选择采集图层」弹窗已删——采集目标层直接从图层管理面板
+            // 现有层里选（可采层行菜单首位「采集」）；「采集」钮/面板图层行 ▼ 都打开图层管理面板
             // 块2a-3：同名导入冲突 → 覆盖 / 另存为 / 取消（默认另存语义由按钮文案体现）
             pendingShpConflict?.let { conflict ->
                 AlertDialog(
@@ -2427,7 +2434,7 @@ fun MapScreen(
                     }
                 )
             }
-            // 图层管理浮层（v0.2.3 第 2 件重构：矢量/影像两组 + 双「+」入口）
+            // 图层管理浮层（v0.2.3 第 2 件重构：矢量/影像两组 + 双「+」入口；12-22 起兼采集选层）
             if (showLayerPanel) {
                 LayerManagerPanel(
                     layers = layers,
@@ -2438,6 +2445,12 @@ fun MapScreen(
                     vectorWorkBusy = vectorLayerBusy,
                     annotationOverlayEnabled = annotationOverlayEnabled,
                     onDismiss = { showLayerPanel = false },
+                    // 12-22 拍板：可采层「采集」入口——设为采集目标并进入采集态
+                    //（采集态中点击 = 换目标层，草稿由 LaunchedEffect(collectTargetId) 清空）
+                    onCollectLayer = { layer ->
+                        showLayerPanel = false
+                        collectTargetId = layer.id
+                    },
                     // 块1（R1，B1-8）/ 块2a-1（R3 拍板）：新建 = 空 SHP 文件组（JonyMap/data/<图层>/ 六件）
                     // + 立即加入内存注册表；不生成 GeoJSON / SQLite（2a-2 才做缓存）。
                     onNewLayer = { draft ->

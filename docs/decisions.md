@@ -205,3 +205,18 @@
 - **完成钮行为复核（用户拍板块，2026-12-21，commit `9e07c50`）**：d007 报告中 F0003 归因「完成钮未提交草稿触发计划外提交」**系误报**——实况是完成钮被 BLOCK_UNCOMMITTED 正确拦截（toast+保持采集态），F0003 由后续 tap「手绘」（草稿非空态正常 Submit 路径）触发；`ui_submit`/`onAppendFeature` 唯一入口在 DRAW 分支 Submit，DONE 分支无写回路径，行为本就符合 §7-1。按拍板补钉：A-5b（DoneAction 枚举成员集钉死，增写回成员即编译失败）+ A-5c（写回动作仅手绘钮路径）；`HINT_UNCOMMITTED` 文案改拍板口径「有未提交草稿，请先点手绘提交，或回退/取消」。全量单测 229/2198/0/2；模拟器复验拒退分支 PASS（md5 不变、无 ui_submit、采集态保持、清草稿后退出）；APK sha256 `8b9dd6ec…4665`，LOCAL=REMOTE=`9e07c50`。**确认记录**：DbfReader.open/ShpRecordReader 关流属读链小修不影响 2a-2/2a-3；isSafeJournal 与并发恢复修复有单测覆盖；B3-04 设备级窗口由 F-02 单测钉死（用户接受，不阻塞真机）；基线 42/42 已恢复。
 
 - **真机趟关账（2026-12-22，LYA-AL00/Android 10，包 `8b9dd6ec…4665`，零代码改动）**：六项全过——① 空层首要素/非空点·线·面追加（empty4490 0→2、xiaoban4490 2→3、line4490 0→1、newpoint 0→1；夹具 recordNo 重复被写前门正确拒→修数据不修判定器）；② 拉回 PC 独立字节校验 **51/51**（旧记录区逐字节不变唯一差异=recordCount、SHX 偏移逐条对上、DBF 头日期保留/NAME 左对齐/恰一个 0x1A、面 5 点闭合顺时针、prj/cpg 不变、sidecar updatedAt 更新；`real_verify.py`）；③ 置灰层不可选；④ touch 不误拦（F-02 钉死窗口内注入）；⑤ 重启缓存「复用 6/重扫 2」→「复用 8/重扫 0」；⑥ 测试层清理+基线 42/42 恢复（`md5_real_final_check.txt`）。**夹具教训**：sidecar `geometryType` 枚举是 `LINE` 不是 `POLYLINE`，造错会被 LayerSidecar 解析拒→inspect null→不进列表（PC 临时诊断单测二分定位，跑完即删）。**调试教训**：uiautomator dump 对 Compose 滚动列表屏外节点会截断/给 (0,0)，选层栏"缺层"先滚动再断言。
+
+### 2.13 2026-12-22 采集面板改版拍板（完成策略改版 + MapZone 式底栏 + 选层并入图层管理）
+
+- **拍板（用户 12-22，含两次追加批复）**：
+  1. **完成策略改版（推翻块3 §7-1「完成遇未提交草稿拒退」）**：删 BLOCK_UNCOMMITTED——「完成」钮草稿非空（点数 > 0）→ **提交写回，成功后退出采集态**；写回失败保草稿、保持采集态；空草稿直接退出。「每次完成前只保证最后一个图斑」：点层再点替换（两点后完成=保存最后一个）；写回入口唯一在「完成」/✕（A-5c 钉死，旧「只有手绘提交才写回」一并作废）。
+  2. **手绘钮改两态绘制开关**：进入（草稿非空保留继续追加）/ 暂停（保留草稿不写回），删 Submit/StopNoWrite 三态。
+  3. **采集态底部通栏工具面板**（对齐 MapZone `fragment_create_tools`，样式参考 D://work//林地通 反编译源码）：上层行 50dp = 图层选择（几何图标+层名+下拉▼，▼紧跟层名不远离——用户批复；右上角 ✕ 关闭=等同完成语义）；下层行 48dp = 工具横排（手绘/轨迹/中心/回退/完成，图标上文字下）。
+  4. **悬浮「采集」钮深色半透明底**（0xFF0C1410/82%，与「属性」底栏同款；MapZone 参照 #99000000），不再白底。
+  5. **选层栏灰层过滤**：不可采层（混合/Z·M/非4490/缺名称/缺cpg）不再进「选择采集图层」列表，显示不受影响。
+  6. **选层并入图层管理面板（用户追加批复：编辑目标层=图层管理器现有的层，删独立选层弹窗）**：独立 CollectLayerPicker 删除；「采集」钮/底栏采集/面板图层行 ▼ 一律打开图层管理面板；可采层行菜单首位「采集」入口（onCollectLayer → collectTargetId，采集态中点击=换目标层）；置灰层无此项（实测 noname4490 菜单无「采集」）。
+  7. **新建只做 SHP**：确认为现状（LayerDraft→ShpLayerStore.create 空 SHP 六件组），无代码改动。
+- **落码**：CollectAppendFlowRules（DoneAction=EXIT/STOP_DRAWING_AND_EXIT/SUBMIT_AND_EXIT、DrawAction=Start/Pause）→ MapScreen（finishCollect 统一完成/✕ 入口、CollectPanel 接线、采集入口三处改开图层面板）→ CollectToolbar 重写（CollectPanel+CollectPanelBg+geometryIconOf）→ CollectLayerPicker.kt 删除 → LayerManagerPanel（onCollectLayer 参数+可采层「采集」菜单首位，SHP/GeoJSON 分支）→ CollectMenuRules（面板行高常量 50/48）。
+- **单测**：A-1 改两态 / A-5 改「有草稿提交后退出」（含暂停态提交）/ A-5b 值域钉死（枚举成员集=EXIT/STOP_DRAWING_AND_EXIT/SUBMIT_AND_EXIT，n>0 必产 SUBMIT）/ A-5c 写回动作仅完成钮路径（手绘两态钉死）/ A-6 删 HINT_UNCOMMITTED 断言；U-03 面板行高常量。全量 **229 文件 / 2198 例 / 0 失败 / 2 skipped**。⚠️ 教训：单测 JVM 无 kotlin-reflect，`sealedSubclasses` 直接 KotlinReflectionNotSupportedError——枚举/密封类成员集钉死要用显式断言不用反射。
+- **模拟器验收（ttcj_api30，包 sha256 `cb192a94…d9f8`）**：采集钮深色半透明 ✓；面板结构（图层行+▼紧跟层名+✕右缘 / 工具横排）✓；点层 2 落点 → 完成 → `ui_submit points=1`（保最后落点）→ F0001 → 自动退出 ✓；✕ 同语义（F0002 提交退出）✓；图层行 ▼ → 图层面板换层（层名即时切换）✓；「采集」钮 → 图层面板 → empty4490 菜单「采集」→ 采集态 → 完成追加 F0001 ✓；noname4490 菜单无「采集」✓；基线 42/42 恢复 ✓。途中误改 LayerManagerPanel 运行时层分支菜单（python 行脚本误伤）→ git diff 全量核对逐处恢复，教训：**批量行脚本改动后必须 git diff 全量核对，不许只看目标区块**。
+- **下一步**：真机趟（本轮四项 UI 改版按模拟器口径复验）。

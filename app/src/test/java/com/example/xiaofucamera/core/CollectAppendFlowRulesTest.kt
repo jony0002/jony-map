@@ -7,25 +7,24 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 采集手绘状态机单测（块3，拍板 ①；U-A1 ~ U-A8）。 */
+/**
+ * 采集手绘状态机单测（块3 拍板 ①；**12-22 完成策略改版**：完成=提交草稿并退出，
+ * 手绘钮两态保留草稿；旧「完成拒退」A-5/A-5b/A-5c 相应改版）。
+ */
 class CollectAppendFlowRulesTest {
 
     private fun pt(lon: Double, lat: Double) = GeoCoordinate(lat, lon)
 
-    // A-1 手绘钮三态
+    // A-1 手绘钮两态（12-22：绘制开关，暂停保留草稿）
     @Test
-    fun `A-1 手绘钮_未绘制进入_空草稿退出_有草稿提交`() {
+    fun `A-1 手绘钮_未绘制进入_绘制中暂停保草稿`() {
         assertEquals(
             CollectAppendFlowRules.DrawAction.Start,
-            CollectAppendFlowRules.onDrawToolClick(drawing = false, pointCount = 0),
+            CollectAppendFlowRules.onDrawToolClick(drawing = false),
         )
         assertEquals(
-            CollectAppendFlowRules.DrawAction.StopNoWrite,
-            CollectAppendFlowRules.onDrawToolClick(drawing = true, pointCount = 0),
-        )
-        assertEquals(
-            CollectAppendFlowRules.DrawAction.Submit,
-            CollectAppendFlowRules.onDrawToolClick(drawing = true, pointCount = 3),
+            CollectAppendFlowRules.DrawAction.Pause,
+            CollectAppendFlowRules.onDrawToolClick(drawing = true),
         )
     }
 
@@ -60,9 +59,9 @@ class CollectAppendFlowRulesTest {
         assertTrue(CollectAppendFlowRules.hasUndoableDraft(true, listOf(pt(0.0, 0.0))))
     }
 
-    // A-5 完成钮三态（拍板 ①：未提交草稿拒绝退出）
+    // A-5 完成钮三态（12-22 拍板：草稿非空 → 提交写回并退出；删除旧「拒退」策略）
     @Test
-    fun `A-5 完成钮_退出_空草稿退出_未提交拒绝`() {
+    fun `A-5 完成钮_退出_空草稿退出_有草稿提交后退出`() {
         assertEquals(
             CollectAppendFlowRules.DoneAction.EXIT,
             CollectAppendFlowRules.onDoneClick(drawing = false, pointCount = 0),
@@ -72,19 +71,22 @@ class CollectAppendFlowRulesTest {
             CollectAppendFlowRules.onDoneClick(drawing = true, pointCount = 0),
         )
         assertEquals(
-            CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED,
+            CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT,
             CollectAppendFlowRules.onDoneClick(drawing = true, pointCount = 2),
+        )
+        // 暂停态（未在绘制）但草稿非空 → 同样提交（保最后一个图斑）
+        assertEquals(
+            CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT,
+            CollectAppendFlowRules.onDoneClick(drawing = false, pointCount = 1),
         )
     }
 
-    // A-5b 完成钮值域钉死：任意输入组合只产出退出/拒退两语义，永不产出写回
-    //（d007 验收误报复盘：ui_submit/onAppendFeature 唯一入口在「手绘」钮 Submit 动作；
-    //  本测试以枚举成员集钉死 DoneAction 无写回成员——UI DONE 分支按枚举穷尽 when，
-    //  枚举增成员即编译失败，新增写回语义必须显式过这道门）
+    // A-5b 完成钮值域钉死：任意输入组合只产出三语义，写回语义=SUBMIT_AND_EXIT 唯一入口
+    //（UI DONE 分支按枚举穷尽 when，枚举增成员即编译失败，新增语义必须显式过这道门）
     @Test
-    fun `A-5b 完成钮动作值域不含写回`() {
+    fun `A-5b 完成钮动作值域钉死`() {
         assertEquals(
-            listOf("EXIT", "STOP_DRAWING_AND_EXIT", "BLOCK_UNCOMMITTED"),
+            listOf("EXIT", "STOP_DRAWING_AND_EXIT", "SUBMIT_AND_EXIT"),
             CollectAppendFlowRules.DoneAction.entries.map { it.name },
         )
         for (drawing in listOf(false, true)) {
@@ -94,34 +96,38 @@ class CollectAppendFlowRulesTest {
                     "完成钮出现意外动作 $action (drawing=$drawing n=$n)",
                     action == CollectAppendFlowRules.DoneAction.EXIT ||
                         action == CollectAppendFlowRules.DoneAction.STOP_DRAWING_AND_EXIT ||
-                        action == CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED,
+                        action == CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT,
                 )
+                if (n > 0) {
+                    assertEquals(CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT, action)
+                }
             }
         }
     }
 
-    // A-5c 写回动作只属于「手绘」钮路径：onDrawToolClick(绘制中且草稿非空)=Submit，
-    // 完成/回退/落点规则均不返回 DrawAction——「只有点手绘提交才写回」（拍板 §7-1）
+    // A-5c 写回动作只属于「完成」钮路径（12-22 拍板推翻旧 §7-1「只有点手绘提交才写回」）：
+    // 手绘钮只产 Start/Pause 两态（枚举成员集钉死）永不写回；草稿非空时完成钮必产 SUBMIT_AND_EXIT
     @Test
-    fun `A-5c 写回动作仅手绘钮路径`() {
+    fun `A-5c 写回动作仅完成钮路径`() {
+        // DrawAction 枚举成员集钉死：只有 Start/Pause，不存在写回动作（新增成员即编译断言失败）
         assertEquals(
-            CollectAppendFlowRules.DrawAction.Submit,
-            CollectAppendFlowRules.onDrawToolClick(drawing = true, pointCount = 3),
+            CollectAppendFlowRules.DrawAction.Start,
+            CollectAppendFlowRules.onDrawToolClick(drawing = false),
         )
-        // 完成钮对同一状态只拒退不写回
         assertEquals(
-            CollectAppendFlowRules.DoneAction.BLOCK_UNCOMMITTED,
+            CollectAppendFlowRules.DrawAction.Pause,
+            CollectAppendFlowRules.onDrawToolClick(drawing = true),
+        )
+        assertEquals(
+            CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT,
             CollectAppendFlowRules.onDoneClick(drawing = true, pointCount = 3),
         )
-        // 拒退提示与「先提交或回退」口径一致（保持采集态，不退出、不写文件）
-        assertEquals("有未提交草稿，请先点手绘提交，或回退/取消", CollectAppendFlowRules.HINT_UNCOMMITTED)
     }
 
-    // A-6 提示文案钉死
+    // A-6 提示文案钉死（旧 HINT_UNCOMMITTED 已随拒退策略删除）
     @Test
     fun `A-6 提示文案`() {
-        assertEquals("有未提交草稿，请先点手绘提交，或回退/取消", CollectAppendFlowRules.HINT_UNCOMMITTED)
-        assertEquals("点选顶点，再点「手绘」提交", CollectAppendFlowRules.HINT_START_DRAW)
+        assertEquals("点选顶点，点「完成」保存", CollectAppendFlowRules.HINT_START_DRAW)
         assertEquals("仅 SHP 数据层支持追加", CollectAppendFlowRules.HINT_ONLY_SHP)
         assertEquals("正在写入，请稍候", CollectAppendFlowRules.HINT_WRITING)
         assertEquals("已追加第 7 条要素", CollectAppendFlowRules.submitHint(7))

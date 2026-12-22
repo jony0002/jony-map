@@ -170,6 +170,12 @@ fun LayerManagerPanel(
     onNewLayer: (LayerDraft) -> Unit = {},
     onExportLayer: (MapLayer) -> Unit = {},
     onAddFromLibrary: () -> Unit = {},
+    /**
+     * 12-22 拍板：可采层的「采集」菜单入口——采集目标层直接从图层管理现有层里选
+     * （独立「选择采集图层」弹窗删除）。仅对 [com.example.xiaofucamera.core.MapCollectRules]
+     * 判定可采的层出现（点/线/面 SHP + GeoJSON；灰层不出现）。
+     */
+    onCollectLayer: (MapLayer) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val panelBg = MaterialTheme.colorScheme.surface
@@ -350,6 +356,10 @@ fun LayerManagerPanel(
                                         onVectorLayerSelectableChange(layer.name, !flags.selectable)
                                     },
                                     menu = buildList {
+                                        // 12-22 拍板：可采层首位「采集」——编辑目标层从图层管理现有层里选
+                                        if (com.example.xiaofucamera.core.MapCollectRules.isCollectable(layer)) {
+                                            add(LayerMenuItem("采集") { onCollectLayer(layer) })
+                                        }
                                         add(LayerMenuItem("图层信息") {
                                             info = LayerInfo(
                                                 title = layer.name,
@@ -428,8 +438,12 @@ fun LayerManagerPanel(
                                 onToggleChecked = {
                                     onVectorLayerSelectableChange(layer.name, !legacyFlags.selectable)
                                 },
-                                menu = listOf(
-                                    LayerMenuItem("图层信息") {
+                                menu = buildList {
+                                    // 12-22 拍板：GeoJSON 恒可采（空层首要素定类型）——「采集」首位
+                                    if (layer.type == LayerType.GEOJSON) {
+                                        add(LayerMenuItem("采集") { onCollectLayer(layer) })
+                                    }
+                                    add(LayerMenuItem("图层信息") {
                                         info = LayerInfo(
                                             title = layer.name,
                                             rows = buildList {
@@ -444,9 +458,9 @@ fun LayerManagerPanel(
                                                 add("属性字段数" to "$attrCount")
                                             }
                                         )
-                                    },
+                                    })
                                     // 与 SHP 同一个锁定规则：已有归档照片 → 换字段/改名都会让照片对不上
-                                    LayerMenuItem(
+                                    add(LayerMenuItem(
                                         label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
                                             photoCountOf(layer.name)
                                         ),
@@ -462,8 +476,8 @@ fun LayerManagerPanel(
                                         } else {
                                             onLayerIdFieldClick(layer)
                                         }
-                                    },
-                                    LayerMenuItem(
+                                    })
+                                    add(LayerMenuItem(
                                         label = com.example.xiaofucamera.core.LayerRenameRules
                                             .entryLabel(photoCountOf(layer.name)),
                                         enabled = com.example.xiaofucamera.core.LayerRenameRules
@@ -481,17 +495,17 @@ fun LayerManagerPanel(
                                                 onConfirm = { onLayerRename(layer, it) },
                                             )
                                         }
-                                    },
-                                    LayerMenuItem("定位") { onFlyToLegacyLayer(layer) },
+                                    })
+                                    add(LayerMenuItem("定位") { onFlyToLegacyLayer(layer) })
                                     // r55b：符号设置（面 4 / 线 3 / 点 6）。与标注并列、互不覆盖：
                                     // 标注管"写什么字"，符号管"画成什么样"。
-                                    LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) },
+                                    add(LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) })
                                     // r54b：标注唯一入口（开关也收进弹层内，菜单不再放第二个开关）
-                                    LayerMenuItem("标注设置") { onLayerLabelEdit(layer) },
-                                    LayerMenuItem("移除图层", destructive = true) {
+                                    add(LayerMenuItem("标注设置") { onLayerLabelEdit(layer) })
+                                    add(LayerMenuItem("移除图层", destructive = true) {
                                         onLayerRemove(layer)
-                                    }
-                                )
+                                    })
+                                }
                             )
                         }
 
