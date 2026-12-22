@@ -279,13 +279,69 @@
 - **纸面草案落档**：`docs/导入与系统唯一值_最小变更面与单测清单.md`——已定口径 5 条 + 设计骨架（§4 删/分割/合并 ID 规则表）+ 最小变更面全集 M1~M9 + 单测 T1~T9 + 验收口径；**待拍项 A~G 单列不填默认值**（A 系统ID 形态与存储 / B 存量层兼容 / C 切换后历史照片目录 / D KML 是否开放采集 / E 分割合并规则锁定 / F 点直写反馈形态 / G 撤销重做范围）。**用户确认后才落码**。
 - 状态：**Accepted**（五条盘点结论与调研落账即生效；A~G 待拍=Proposed 进待拍池）。
 
+### 2.19 2026-12-22（晚·二）存储与工程管理三项目只读调研 + 大数据缓存对照（零代码，未提交）
+
+- **用户委托**：调研林地通 ZDB / ttcj DBX / mapcore 直读，定「库＋工程＋大数据缓存」方案——回答「继续 SHP 真相＋SQLite 派生缓存，还是转向数据库主库/工程化存储」「大数据是否需要先导入 DB 缓存」。边界：只读、不改码、不出包、**不提交**、不复制源码/私有 so、不反编。
+- **三项目核心发现**：
+  - **林地通 ZDB = SQLCipher 加密 SQLite 单文件主库**（`bj/MzSQLiteDatabase.java:19-24` openDatabase 带 w.ZDBPASSWORD；一切库皆 .zdb；附件=独立 adjunct.zdb 外链路径非 BLOB `br/AdjunctSqliteDatabaseHelper.java:18,26-28`；工程表 FL_SYS_TABLE/TABLEMETADATA/GEODATASET（S_TABLE_NAME/S_GEOMETRY_COLUMN/L_SRID/L_TYPE）；FS_DELETE_RECORD 回收站；工程=目录+每工程一 zdb；大数据=native 引擎游标流式（`no/FeatureLayer.java:410-470` 每 5 条查取消+Drawable 缓存+2.5d 简化）；mzShapeIO=native SHP↔ZDB 双向桥+libgdaljni）。**判定：不可搬**——SQLCipher/native/GDAL 全踩边界。
+  - **ttcj DBX = 明文 SQLite（先核对后下结论）**：res/raw 下 project/config/mapbase/template 等 .dbx 头 16 字节逐个验证 = SQLite format 3；proj.db=EPSG 投影库（30 表）。**工程注册表 T_Layer 最值得抄**（Visible/Selectable/Editable/LabelField/UniqueValueField/渲染配置全在一行），T_Project 存工程级坐标系统七参。**要素数据=SHP 文件本身**（`k/k.java:497,513` .shp/.prj/.cpg + ShpTemp.temp 交换写回）——**注册/状态进 SQLite、数据留 SHP 的混合形态，与我们现状同构**；工程分发=zip 包。
+  - **mapcore terra = 导入式分块容器**（GDAL 游标读源→ImportJob 并行导入→ChunkedFeatureStore：GridHash 分块+每块索引+LRU 驱逐→ProjectContainer/BlockDirectory；之后引擎只碰容器不碰 SHP）。「20 万不喘」不是 SHP 直读是容器直读；DirectDraw 四级内存预算 64MB/Vulkan/帧泵三态=引擎层不可搬（`tem/d80` 已裁定）。
+- **必答结论**：
+  - **A（主库形态）推荐方案甲**＝SHP 真相 + 2a-2 缓存 + 新增工程注册层（ttcj T_Layer 式）——理由：ttcj 同构已验证于同类林业外业产品 / 追加·删除·缓存三链是已验证资产（乙丙全作废重写）/ SHP 直开是「外业数据桌面 GIS 二次利用」硬需求 / 边界合规（乙需引 SQLCipher 或 GPKG 库）。
+  - **D（先导入 DB 缓存）不必要**：2a-2 按需指纹缓存读侧等价、免导入等待、外部改动（覆盖另存）自动失效；预导入仅在跨层空间查询/全层 AR 常驻/属性统计场景才需要（当前无需求）；数十万级首扫过慢时可选「导入完成后异步预热」，记入待拍 O 附注不预先实现。
+  - mapcore 增量可借鉴 = DeltaIndex 块级失效重建（对照我们整层 invalidateLayer，待拍 O）+「无工作即 Stop」帧思想（远期）。
+- **落件**：`docs/存储与工程管理_三项目只读调研.md`（三方案对比表+§5 工程管理+§6 附件+§7 大数据+§8 待拍 A~H）+ `docs/大数据加载与缓存策略_对照分析.md`（附录件）+ 文档索引登记两条 + 待裁定池 P-I~P-P 八项。**零代码、零提交**（边界明示不提交，LOCAL=REMOTE 停在 `32827b3`，commit 待用户确认后补）。
+- 状态：**Accepted**（调研结论落账即生效）；存储/工程待拍 A~H（=P-I~P-P）**Proposed**。
+
+### 2.20 2026-12-22（晚·三）通图照片存放策略只读核实（零代码，未提交）
+
+- **用户委托**：核实「通图照片放 photo 路径系统相册也能看到」的真实实现。边界：只读、不提交。
+- **核实结论**：通图照片 = `<工程根>/Data/<图层名>/Photo/<时间戳>.jpg`（图层级平铺，无唯一码子目录；时间戳命名 `ae.java:523-525`；归档=rename TempPhoto+同名 .txt 定位数据一起改名 `ae.java:449-461`）。相册可见机制 = **targetSdk 26**（`apktool.yml:8`）不触发分区存储 + 每张照片归档后 `sendBroadcast(MEDIA_SCANNER_SCAN_FILE)`（`Tools/j.java:3950-3958`）；截图场景另有 insertImage 双保险（`a/b.java:102-103`）。照片不入库不 BLOB，属性表 SYS_ID 弱关联（`ae.java:396`）。
+- **对照判定**：我们照片在 `DCIM/JonyMap/<层>/<唯一值>/`——**DCIM 下系统天然自动索引，相册本来就能看到，问题不存在，无需照做通图低版本做法**（targetSdk 34 下自定义根直写+旧广播在 Android 11+ 不可靠）。可借鉴仅两条：照片旁同名 .txt 定位数据（P-R）、工程名进相册分组名（P-Q）。远期注意：requestLegacyExternalStorage 在 Android 11+ 对 targetSdk 34 失效，届时照片写入需切 MediaStore RELATIVE_PATH（仍可保持 <层>/<唯一值> 形态），记观察项。
+- **落件**：`docs/通图照片存放策略_只读调研.md` + 文档索引登记 + 待裁定池 P-Q~P-T 四项。**零代码、零提交**（LOCAL=REMOTE 停 `32827b3`）。
+- 状态：**Accepted**（核实结论落账即生效）；P-Q~P-T **Proposed**。
+
+### 2.21 2026-12-22（晚·四）通图 dbx 与 SHP/索引关系只读核实——**结论反转：推翻 §2.19/存储调研 §2.3**（零代码，未提交）
+
+- **用户委托**：上一轮结论「ttcj=project.dbx 注册 + SHP 存要素」与真机观察「工程 data 只有 dbx+journal、无 shp」冲突，只读查清。边界：只读、不提交。
+- **反转结论**：**TAData.dbx = 要素主库**（每图层三表：`_D` SYS_GEO BLOB 要素+SYS_PHOTO、`_I` RIndex/CIndex 自定义格网索引+bbox、`_M` 字段模板；建表 `lkmap/c/b.java`）；**Project.dbx = 注册库**（T_Layer 30 列含 UniqueValue 全家桶 + T_Project 坐标系）；**SHP = 导入源/导出产物**，导入（GDAL `l/m.java`→INSERT `l/l.java`:55/:64）转进 dbx 不留副本，导出（`k/k.java`=DataExport_SHP）写用户目录；工程合并/分发=.imp 即 dbx 改名（ProjectMeger:134）。工程目录 = `Data/<工程名>/` 仅 Project.dbx+TAData.dbx（+journal/备份），**与用户观察吻合**。旧 §2.3 是把导出代码误读为存储形态。
+- **对方案的影响**：**存储方案结论不变**（维持 SHP 真相 + 2a-2 派生缓存 + 工程注册层，用户已拍板 A~H），但方案甲理由①「ttcj 同构已验证」**作废**；成立理由剩三条：SHP 直开硬需求 / 追加·删除·缓存三链已验证 / 不引库边界。P-I 选项集不变。工程注册层（P-J）借鉴对象改为 T_Layer 表结构设计（含 UniqueValueField/List/Symbol/DefaultSymbol 四列），仍成立。
+- **落件**：`docs/通图dbx与索引关系_只读核实.md`（全链路证据 + 修正清单）+ 存储调研 §2.3 顶部修订注（原文存档不删）+ 文档索引登记。**零代码、零提交**。
+- **未实测**：真机工程目录未抓取（推论自代码，与真机观察一致）；SYS_GEO 序列化格式未解（不影响我们）。
+- 状态：**Accepted**（反转结论落账即生效，旧 §2.19 论据以本条为准）。
+
+### 2.22 2026-12-22（晚·五）**用户拍板：转向自研明文 SQLite 主库**；桌面端只读调研+选型纸面（零代码，未提交）
+
+- **拍板（Accepted，推翻此前「维持 SHP 真相」口径）**：主库=自研明文 SQLite，库放工程路径可见处，SHP 只作导入源/导出产物，库要能拷给桌面端加载；桌面端参考 `D:/vscode_document/TongshanForest` 的 `*.spatial-index.sqlite`。本轮只读调研+纸面，不落码/不迁移/不删 SHP/cache。
+- **桌面端调研结论**：`spatial-index.sqlite` = **伴生空间索引非主库**（rt_<slug> rtree+wkb_<slug> WKB 外置(EPSG:4326)+meta 指纹，props 只建不填，无属性/规则/工程概念；真相仍 SHP，加载=shp+索引）。其价值=工程实践：指纹增量/原子构建/A14 续传/WAL+busy_timeout 锁纪律。**pyogrio 实测原生支持 GPKG**，桌面端 data_loader 加 .gpkg 白名单即可读我们的库。
+- **纸面推荐**：单库 **GPKG 兼容子集**（`Projects/<工程>/<工程名>.gpkg`：GPKG 三元表+要素表 geom BLOB('GP'头+ISO WKB，srs 4490，JTS WKBWriter 无新库)+jony_ 扩展表(layer/field_rule/dict/unique_seq/photo/audit)+rtree 虚表触发器，降级 bbox）。与通图 dbx（私有 SYS_GEO 不可互操作=反面教材）和 GeoPackage 全标准（规范重）对比后取中。
+- **影响面**：退役 ShpLayerAppender/Deleter/Store/sidecar/DBF 编解码/2a-2 缓存（阶段2 时执行）；复用 JTS 校验/字段模型/唯一值键源/照片 DCIM 链/UI 全部；导入导出=复用 SHP 读侧+块3 writer 改造；存量 42 层双轨迁移。
+- **四阶段**：1 建库+导入+读图+导出（真机先验 rtree）→2 追加+删除→3 分割合并修边→4 规则/批量/校验。
+- **落件**：`docs/自研明文SQLite主库_调研与选型纸面.md` + 文档索引登记 + 待拍 T1~T9=池 P-U~P-AC。**零代码、零迁移、零提交**。
+- 状态：转向决策 **Accepted**（选型细节待拍）；P-U~P-AC **Proposed**。
+
+### 2.23 2026-12-22（晚·八）**用户拍板：纯自研 SQLite schema + 根路径 `/sdcard/JonyMap/data/`**；可写性双机实测 + Schema 定稿纸面（零代码，未提交）
+
+- **拍板（Accepted）**：①主库格式=**纯自研明文 SQLite schema（.db）**，GPKG 只作导出兼容不当主库（理由=规则/属性域/字典/照片引用/编辑/格网索引/工程自包含要最大自由度；§2.22 的 GPKG 兼容子集推荐被此拍板取代，旧纸面已加修订注）；②主库路径=设备根 `/sdcard/JonyMap/data/<工程>/<工程名>.db`；③照片维持 `DCIM/JonyMap/<层>/<唯一值>/` 不动，同名 txt 取消（EXIF 已写），照片层级**不加工程名层**；④单库 vs 双库由我定=**单库**（自包含=拷贝即备份）。
+- **可写性实测（探针复刻 targetSdk 34，证据 `tem/JonyMap/d010/`，APK sha 前 16 位 ba1486f00b4ba48d）**：Android 10（api29_verify）legacy 标记生效，`/sdcard/JonyMap/data/` File 直写+SQLite 实弹（journal 侧车+重开）**全过**；Android 11+（ttcj_api30）legacy 被忽略、根路径 EPERM，但**授 MANAGE_EXTERNAL_STORAGE 后翻盘全过**，且 `/sdcard/Download/JonyMap/data/` **零权限全功能**（A11+ 对 Download/Documents 直路径放行）——两条落库路径都实证可行。
+- **Schema 定稿纸面**：`docs/自研SQLite主库_schema定稿纸面.md`（meta/layer/field_def/dict/feat_<lid>/seq/photo_ref/rule/audit/backup_log 全 DDL；ISO WKB EPSG:4490 无 SYS_GEO 无 GPKG 头；JONYID 数值列+唯一索引+seq 持久化删除不复用；事务写回+WAL 真机验证项+VACUUM INTO 备份恢复；阶段 1 变更面+单测 T-D01~T-D12+真机验证项）。
+- **池清理（拍板终结删除）**：P-A/P-I/P-J/P-K/P-M（存储形态收敛进主库）、P-Q/P-R（照片本轮拍板）、P-U（单库已定）、P-V（纯 WKB 已定）、P-X（命名随定稿）、P-AA（主库层不建缓存已定）、P-AB（photo_ref 表）、P-AC（seq 表）。保留 Proposed：P-B/P-C/P-D/P-E/P-F/P-G/P-H/P-L/P-N/P-P/P-S/P-T/P-W/P-Y。
+- **落件**：schema 定稿纸面 + 旧选型纸面修订注 + 索引登记 + 探针工程与日志 `tem/JonyMap/d010/`。**零代码、零迁移、零提交**；确认 §7 待拍（T-D01~T-D05）后落阶段 1。
+
+### 2.24 2026-12-22（晚·十）**T-D01~T-D05+主库位置全拍板**；WAL/SHM 补测闭环；定稿纸面收口（零代码，未提交）
+
+- **主库位置（Accepted，方案甲）**：`/sdcard/JonyMap/data/<工程>/<工程名>.db` 单一事实源、所见即所拷。A11+ 用 MANAGE 根路径；未授权时允许临时 `Download/JonyMap/data/` 兜底并提示"授权后迁移"；授权后**复制→两端校验→删旧**三段式迁移，**不长期双路径、不静默双库**。MANAGE 引导 UX 阶段 1 做；侧载可接受、上架审核风险记档。SAF/Android/data 未实测**不默认使用**。真机必验：LYA-AL00（A10 legacy）+ Mate 70 Pro（API≥31 MANAGE+FUSE WAL）。
+- **WAL/SHM 补测（探针 T7，三组合全过）**：A10 根路径 / A11 Download 兜底 / A11+MANAGE 根路径——`journal_mode=WAL` 切换成功，开着库 `.db-wal/.db-shm` 正常存在，干净关库自动 checkpoint，重开持久。默认模式 truncate。证据 `tem/JonyMap/d010/PROBE_LOG_a10_root_wal.txt`（sha `a7d168e1…`）/`PROBE_LOG_a11_download_wal.txt`（sha `901e2812…`）。意外收获：A10 SQLite 数据跨模拟器重启+重装持久。
+- **T-D01~T-D05（全 Accepted）**：T-D01=①c_<field_id>，field_id 不复用，field_def 映射/只读视图还原业务名；T-D02=①合表 feat_<lid>，阶段 4 字段变更走迁移表/批处理；T-D03=①每层独立 JONYID 序列，跨层 (layer_id,jonyid) 复合键，seq 持久化删除不复用；T-D04=同主库位置（MANAGE 主路径/Download 临时兜底）；T-D05=全量操作级审计+批量导入只记一条汇总（不逐要素）+不存 diff+detail JSON 4KB 上限截断，滚动归档阶段 4 再议。
+- **口径不变**：照片 DCIM/JonyMap 不动、photo_ref 相对路径；cacheDir 主库层不建派生缓存；WKB EPSG:4490；JONYID 独立+唯一索引+seq；rule/dict/audit/backup_log；GPKG 仅导出。
+- **落件**：定稿纸面更新（§7 改拍板记录、§3 audit 口径、§6 变更面+单测扩到 T-D01~T-D15+真机两机型）。**零代码、零迁移、零提交**；阶段 1 工单待用户对定稿最终确认后出。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。
 
 | # | 想法/问题 | 日期 | 来源 |
 |---|---|---|---|
-| P-A | 导入系统ID 形态与存储：① DBF 新增数值列 ② sidecar recordNo 映射 ③ 文本 F 号列即唯一值+持久化编号 | 2026-12-22 | 纸面 §8-A（三案互斥） |
 | P-B | 存量图层（big1500 等 42 个）无系统ID：导入一次性补 / 惰性补 / 不补 | 2026-12-22 | 纸面 §8-B |
 | P-C | 唯一值字段切换后历史照片目录：跟随新键 / 旧目录只读 / 迁移改名 | 2026-12-22 | 纸面 §8-C |
 | P-D | KML 是否开放采集与删除（维持或推翻 §2.14 边界） | 2026-12-22 | 纸面 §8-D |
@@ -293,3 +349,12 @@
 | P-F | 点直写轻量反馈形态：状态行 / 短 toast / 震动+状态行 | 2026-12-22 | 纸面 §8-F |
 | P-G | 撤销重做优先项范围：仅点追加+删除 / 点线面+删除 / 另立 undo 纸面 | 2026-12-22 | 纸面 §8-G |
 | P-H | 删除是否引入回收站（MapZone FS_DELETE_RECORD 思路，现状=硬删+确认弹窗） | 2026-12-22 | 调研 §3.1 对比记录 |
+| P-L | 多工程切换入口：图层管理器菜单 / 设置页 / 主页下拉 | 2026-12-22 | 调研 §5 / §8-D |
+| P-N | 备份打包范围：仅矢量 / +照片 / 分卷 | 2026-12-22 | 调研 §6 / §8-F |
+| P-O | SHP 层缓存失效粒度：整层 invalidateLayer vs 块级增量重建（主库层不建派生缓存已定 §2.23） | 2026-12-22 | 调研 §7 / §2.23 收敛后剩余面 |
+| P-P | 照片键迁移：历史目录按旧 nameField 只读保留 vs 映射表迁移 JONYID | 2026-12-22 | 调研 §6 / §8-H |
+| P-S | 历史照片迁移 vs 只读保留（与 P-P 合并拍） | 2026-12-22 | 同上 §7 |
+| P-T | 相册分组命名：目录名即分组名（现状）vs .nomedia 粒度控制 | 2026-12-22 | 同上 §7 |
+| P-W | 空间索引：rtree 虚表+触发器 / bbox 降级（真机先验） | 2026-12-22 | 纸面 §4/§10-T3 |
+| P-Y | 桌面端接入：data_loader 加 .gpkg 白名单（桌面仓独立工单） | 2026-12-22 | 纸面 §1.4/§10-T5 |
+| P-Z | 存量 42 层迁移：一次性导入 / 双轨回退长期保留 | 2026-12-22 | 纸面 §8/§10-T6（荐双轨过渡） |
