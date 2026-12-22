@@ -76,6 +76,7 @@ import com.example.xiaofucamera.core.CollectAppendFlowRules
 import com.example.xiaofucamera.core.CollectMenuRules
 import com.example.xiaofucamera.core.MapBottomBarRules
 import com.example.xiaofucamera.core.layer.AppendFeatureResult
+import com.example.xiaofucamera.core.layer.DeleteFeatureResult
 import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.core.SelectedFeatureResolver
 import com.example.xiaofucamera.core.symbol.SymbolLegend
@@ -260,6 +261,17 @@ fun MapScreen(
     ) -> Unit = { _, _, _, onResult ->
         onResult(AppendFeatureResult.Rejected("NOT_AVAILABLE", "写回不可用"))
     },
+    /**
+     * 12-22 晚拍板：删除选中要素（SHP 直读层，1 条；IO/重建/缓存/featureCount 由
+     * AppViewModel 承担）。默认 no-op 保旧调用点：回调 Rejected 提示删除不可用。
+     */
+    onDeleteFeature: (
+        layer: MapLayer,
+        featureIndex: Int,
+        onResult: (DeleteFeatureResult) -> Unit
+    ) -> Unit = { _, _, onResult ->
+        onResult(DeleteFeatureResult.Rejected("NOT_AVAILABLE", "删除不可用"))
+    },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -319,9 +331,24 @@ fun MapScreen(
     var drawMode by remember { mutableStateOf(false) }
     var draftPoints by remember { mutableStateOf<List<GeoCoordinate>>(emptyList()) }
     var appendBusy by remember { mutableStateOf(false) }
+    // 12-22 晚拍板：选层后手绘**默认选中**（不用每次去点；换方式用户自己点）。
+    // 同时记住最近目标层——退出采集后再开面板自动恢复，不重复选层。
+    var lastCollectTargetId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(collectTargetId) {
-        drawMode = false
+        drawMode = collectTargetId != null && CollectAppendFlowRules.DEFAULT_DRAW_ON_LAYER_SELECT
         draftPoints = emptyList()
+        if (collectTargetId != null) lastCollectTargetId = collectTargetId
+    }
+    // 点层落点即写回（12-22 晚拍板）：写回成功后待选中的新要素（图层名 to 要素下标）——
+    // 等内存层重建完成后执行选中（「当前点是被选中状态」，无成功提示）。
+    var pendingAutoSelect by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(pendingAutoSelect, vectorLayers) {
+        val pending = pendingAutoSelect ?: return@LaunchedEffect
+        val rebuilt = vectorLayers.firstOrNull { it.layerName == pending.first }
+        if (rebuilt != null && pending.second >= 0 && pending.second < rebuilt.store.featureCount) {
+            pendingAutoSelect = null
+            onSelectVectorSpot(rebuilt, pending.second)
+        }
     }
     // 块2a-3：采集态只读展示目标 SHP 层（被隐藏时强制可见，退出恢复原显隐）
     var preCollectHiddenLayer by remember { mutableStateOf<String?>(null) }
@@ -1292,6 +1319,51 @@ fun MapScreen(
         )
     }
 
+    // 12-22 晚拍板：底栏「删除」钮 → 先确认再删（删除不可恢复，误触保护）。
+    // Triple = (目标层 MapLayer, 要素下标, 要素名)
+    var pendingDelete by remember {
+        mutableStateOf<Triple<MapLayer, Int, String>?>(null)
+    }
+    pendingDelete?.let { (delLayer, delIndex, delName) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除要素") },
+            text = { Text("删除「$delName」？删除后不可恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    if (!vectorLayerBusy) {
+                        android.util.Log.i(
+                            "XC_Append", "ui_delete layer=${delLayer.name} index=$delIndex"
+                        )
+                        onDeleteFeature(delLayer, delIndex) { result ->
+                            when (result) {
+                                is DeleteFeatureResult.Deleted -> {
+                                    // 要素已从磁盘删除：清选中（底栏收起），地图随内存层重建消失
+                                    onClearSelectedSpot()
+                                    android.util.Log.i(
+                                        "XC_Append",
+                                        "ui_delete_ok layer=${delLayer.name} remaining=${result.featureCount}"
+                                    )
+                                }
+                                is DeleteFeatureResult.Rejected -> {
+                                    android.util.Log.w(
+                                        "XC_Append",
+                                        "ui_delete_rejected layer=${delLayer.name} code=${result.code} reason=${result.message}"
+                                    )
+                                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            }
+        )
+    }
+
     // 唯一值预检：重复值拒绝（不可绕过——ID 重复会让归档/高亮/属性全部错位）
     fieldReject?.let { reject ->
         AlertDialog(
@@ -1739,6 +1811,40 @@ fun MapScreen(
                     return
                 }
                 val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                // 12-22 晚拍板：点层**落点即写回**——不进草稿、不等「完成」，无成功提示
+                //（地图上已经有点了）；写入成功退出采集态并选中新点（底栏出「属性/删除」）；
+                // 线/面仍走草稿（>1 个点需要「完成」收尾）。
+                if (CollectAppendFlowRules.autoSubmitOnTap(true, type)) {
+                    appendBusy = true
+                    android.util.Log.i(
+                        "XC_Append",
+                        "ui_point_tap_submit layer=${target.name} lon=$longitude lat=$latitude"
+                    )
+                    onAppendFeature(target, FeatureType.POINT, listOf(GeoCoordinate(latitude, longitude))) { result ->
+                        appendBusy = false
+                        when (result) {
+                            is AppendFeatureResult.Appended -> {
+                                drawMode = false
+                                draftPoints = emptyList()
+                                collectTargetId = null
+                                collectUiOpen = false
+                                pendingAutoSelect = target.name to (result.featureCount - 1)
+                                android.util.Log.i(
+                                    "XC_Append",
+                                    "ui_point_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
+                                )
+                            }
+                            is AppendFeatureResult.Rejected -> {
+                                android.util.Log.w(
+                                    "XC_Append",
+                                    "ui_point_append_rejected layer=${target.name} code=${result.code} reason=${result.message}"
+                                )
+                                Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    return
+                }
                 draftPoints = CollectAppendFlowRules.onTap(
                     true, draftPoints, type, GeoCoordinate(latitude, longitude)
                 )
@@ -2153,12 +2259,16 @@ fun MapScreen(
                             tint = Color.White.copy(alpha = 0.92f)
                         ) {
                             // 12-22 拍板修订：点「采集」直接弹两层工具面板（不再有独立选层下拉）；
-                            // 可采可见 SHP 层为空（眼睛全关/无可采层）→ 只提示，不弹面板
+                            // 可采可见 SHP 层为空（眼睛全关/无可采层）→ 只提示，不弹面板。
+                            // 12-22 晚拍板：上次选过的层仍在可采清单 → 自动恢复，不重复选层
                             if (collectableShpOptions.isEmpty()) {
                                 Toast.makeText(
                                     context, MapCollectRules.NO_EDITABLE_LAYER_HINT, Toast.LENGTH_SHORT
                                 ).show()
                             } else {
+                                lastCollectTargetId
+                                    ?.takeIf { id -> collectableShpOptions.any { it.id == id } }
+                                    ?.let { collectTargetId = it }
                                 collectUiOpen = true
                             }
                         }
@@ -2180,6 +2290,17 @@ fun MapScreen(
             // 于是这类图层「属性」按钮永远灰着 —— 真机表现是"点了没反应"。
             val attrMapLayer = selectedSpot?.let { sel ->
                 layers.firstOrNull { it.name == sel.packName }
+            }
+            // 12-22 晚拍板：「删除」只对 SHP 直读层开放（KML/KMZ 不做编辑，§2.14 边界）——
+            // 选中要素所属图层能解析出 SHP 直读层 + 对应 MapLayer（带 filePath）才可删。
+            val deletableTarget = selectedSpot?.let { sel ->
+                if (attrLayer == null) {
+                    null
+                } else {
+                    layers.firstOrNull {
+                        it.type == LayerType.SHP && (it.name == sel.packName || it.filePath == attrLayer.store.shpPath)
+                    }
+                }
             }
             // 12-22 拍板：「完成」钮与面板右上角 ✕ 统一入口——草稿非空（点数 > 0）→
             // 先提交写回，成功后退出采集态；写回失败保草稿、保持采集态不退出；
@@ -2261,17 +2382,21 @@ fun MapScreen(
                     actions = MapBottomBarRules.actions(
                         hasSelectedSpot = selectedSpot != null,
                         hasAttributeLayer = attrLayer != null ||
-                            (attrMapLayer?.features?.isNotEmpty() == true)
+                            (attrMapLayer?.features?.isNotEmpty() == true),
+                        hasDeletableLayer = deletableTarget != null
                     ),
                     onAction = { actionId ->
                         if (actionId == MapBottomBarRules.ACTION_COLLECT) {
                             // 12-22 拍板修订：底栏「采集」同采集钮——直接弹两层工具面板；
-                            // 可采可见 SHP 层为空 → 只提示，不弹面板
+                            // 可采可见 SHP 层为空 → 只提示，不弹面板；上次选层自动恢复
                             if (collectableShpOptions.isEmpty()) {
                                 Toast.makeText(
                                     context, MapCollectRules.NO_EDITABLE_LAYER_HINT, Toast.LENGTH_SHORT
                                 ).show()
                             } else {
+                                lastCollectTargetId
+                                    ?.takeIf { id -> collectableShpOptions.any { it.id == id } }
+                                    ?.let { collectTargetId = it }
                                 collectUiOpen = true
                             }
                         }
@@ -2308,6 +2433,19 @@ fun MapScreen(
                                 }
                             }
                         }
+                        if (actionId == MapBottomBarRules.ACTION_DELETE) {
+                            // 12-22 晚拍板：删除选中图斑/点——先确认再删（不可恢复）。
+                            // 下标口径与「属性」同一套：SHP 由 SelectedFeatureResolver 校验 ID 自洽。
+                            val target = deletableTarget
+                            val sel = selectedSpot
+                            val vectorLayer = attrLayer
+                            if (target != null && sel != null && vectorLayer != null && !vectorLayerBusy) {
+                                val idx = SelectedFeatureResolver.indexOf(sel, vectorLayer)
+                                if (idx >= 0) {
+                                    pendingDelete = Triple(target, idx, sel.spotId)
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
@@ -2321,7 +2459,8 @@ fun MapScreen(
                     geometryType = collectTargetLayer?.shpMeta?.geometryType,
                     layerOptions = collectableShpOptions,
                     tools = CollectMenuRules.menu(
-                        hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints)
+                        hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints),
+                        drawSelected = drawMode
                     ),
                     onTool = { toolId ->
                         val target = collectTargetLayer

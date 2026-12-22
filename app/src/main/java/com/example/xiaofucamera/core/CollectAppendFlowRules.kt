@@ -29,6 +29,23 @@ object CollectAppendFlowRules {
     const val HINT_NO_TARGET = "请先选择编辑图层"
     const val HINT_WRITING = "正在写入，请稍候"
 
+    /**
+     * 12-22 晚拍板：选择编辑图层后**手绘默认选中**（高亮渲染），不用每次去点；
+     * 需要换方式（轨迹）由用户自己点。进入采集态/换层即处于绘制态。
+     */
+    const val DEFAULT_DRAW_ON_LAYER_SELECT = true
+
+    /**
+     * 12-22 晚拍板：点层手绘**落点即写回**——点地图直接写入，无「写入成功」提示
+     * （地图上已经有点了），也不需要「完成」钮；只有线/面（>1 个点）需要「完成」收尾。
+     * 线/面仍走草稿 + 完成提交（onTap / onDoneClick 原口径不变）。
+     */
+    fun autoSubmitOnTap(drawing: Boolean, type: FeatureType): Boolean =
+        drawing && type == FeatureType.POINT
+
+    /** 是否需要「完成」钮收尾：线/面 = true，点 = false（落点即写回）。 */
+    fun needsDoneButton(type: FeatureType): Boolean = type != FeatureType.POINT
+
     sealed class DrawAction {
         /** 未在绘制 → 进入绘制模式（草稿非空则保留继续追加，不清空）。 */
         object Start : DrawAction()

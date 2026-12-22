@@ -44,8 +44,8 @@ object CollectMenuRules {
     fun menuVisible(collecting: Boolean): Boolean = collecting
 
     /** 采集态工具面板工具清单（5 项，顺序/可用性/占位提示沿用 [MapCollectRules.toolbar]）。 */
-    fun menu(hasUndoableDraft: Boolean = false): List<MapCollectRules.CollectTool> =
-        MapCollectRules.toolbar(hasUndoableDraft)
+    fun menu(hasUndoableDraft: Boolean = false, drawSelected: Boolean = false): List<MapCollectRules.CollectTool> =
+        MapCollectRules.toolbar(hasUndoableDraft, drawSelected)
 
     /**
      * 只读展示：进入采集态时若目标层当前隐藏 → 强制显示（返回 true）；

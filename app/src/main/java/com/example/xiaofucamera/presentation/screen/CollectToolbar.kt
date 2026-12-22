@@ -170,7 +170,13 @@ private fun CollectToolItem(
     onTool: (MapCollectRules.CollectToolId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tint = Color.White.copy(alpha = if (tool.enabled) 0.92f else 0.30f)
+    // 12-22 晚拍板：当前绘制方式**选中高亮**（MapZone Q0 同策略：选中项渲染选中色，
+    // 用与下拉选中指示条同一支蓝 CollectMenuSelectedBar）；未选中维持白。
+    val tint = when {
+        tool.selected -> CollectMenuSelectedBar
+        tool.enabled -> Color.White.copy(alpha = 0.92f)
+        else -> Color.White.copy(alpha = 0.30f)
+    }
     Column(
         modifier = modifier
             .clickable(enabled = tool.enabled) { onTool(tool.id) },

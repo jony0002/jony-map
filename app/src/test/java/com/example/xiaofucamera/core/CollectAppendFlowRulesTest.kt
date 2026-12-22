@@ -157,4 +157,24 @@ class CollectAppendFlowRulesTest {
     fun `A-7 未选目标层点手绘提示先选层`() {
         assertEquals("请先选择编辑图层", CollectAppendFlowRules.HINT_NO_TARGET)
     }
+
+    // A-9 12-22 晚拍板：点层手绘落点即写回（线/面仍走草稿+完成）
+    @Test
+    fun `A-9 点层落点即写回_线面走完成`() {
+        assertTrue(CollectAppendFlowRules.autoSubmitOnTap(drawing = true, type = FeatureType.POINT))
+        assertFalse(CollectAppendFlowRules.autoSubmitOnTap(drawing = true, type = FeatureType.LINE))
+        assertFalse(CollectAppendFlowRules.autoSubmitOnTap(drawing = true, type = FeatureType.POLYGON))
+        // 非绘制态不触发（与落点消费同一前提）
+        assertFalse(CollectAppendFlowRules.autoSubmitOnTap(drawing = false, type = FeatureType.POINT))
+        // 「完成」钮必要性：点层不需要，线/面需要（>1 个点要收尾）
+        assertFalse(CollectAppendFlowRules.needsDoneButton(FeatureType.POINT))
+        assertTrue(CollectAppendFlowRules.needsDoneButton(FeatureType.LINE))
+        assertTrue(CollectAppendFlowRules.needsDoneButton(FeatureType.POLYGON))
+    }
+
+    // A-10 12-22 晚拍板：选层后手绘默认选中（MapZone Q0 选中高亮同策略）
+    @Test
+    fun `A-10 选层后手绘默认选中`() {
+        assertTrue(CollectAppendFlowRules.DEFAULT_DRAW_ON_LAYER_SELECT)
+    }
 }

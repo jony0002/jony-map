@@ -723,6 +723,8 @@ fun AppNavHost(
                 onLayerRemove = appViewModel::removeMapLayer,
                 // 块3：手绘追加写回（IO/重建/缓存/选层同步在 AppViewModel）
                 onAppendFeature = appViewModel::appendFeatureToShp,
+                // 12-22 晚拍板：删除选中要素（IO/重建/缓存/featureCount 在 AppViewModel）
+                onDeleteFeature = appViewModel::deleteFeatureFromShp,
                 onBaseLayerChange = appViewModel::setMapBaseLayer,
                 onPhotoClick = { photoPath ->
                     val index = photos.indexOfFirst { it.path == photoPath }

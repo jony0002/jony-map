@@ -61,4 +61,16 @@ class CollectMenuRulesTest {
         assertNull(CollectMenuRules.forceVisibleOnEnter(currentVisible = true))
         assertEquals(true, CollectMenuRules.forceVisibleOnEnter(currentVisible = false))
     }
+
+    // 12-22 晚拍板：menu 透传 drawSelected（高亮只落在手绘）
+    @Test
+    fun `U-07 menu透传drawSelected_高亮只落手绘`() {
+        val tools = CollectMenuRules.menu(drawSelected = true)
+        assertTrue(tools.first { it.id == MapCollectRules.CollectToolId.DRAW }.selected)
+        assertEquals(
+            listOf(MapCollectRules.CollectToolId.DRAW),
+            tools.filter { it.selected }.map { it.id }
+        )
+        assertTrue(CollectMenuRules.menu().none { it.selected })
+    }
 }

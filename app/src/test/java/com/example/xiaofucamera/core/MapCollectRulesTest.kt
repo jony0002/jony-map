@@ -147,7 +147,25 @@ class MapCollectRulesTest {
         assertNotNull(tools.first { it.id == MapCollectRules.CollectToolId.CENTER })
     }
 
-    // 12-22 拍板修订：编辑下拉只列眼睛打开的可采 SHP 层；全关时上层提示「没有可以编辑的图层」
+    // 12-22 晚拍板：手绘默认选中（MapZone Q0 选中高亮）——只有 DRAW 出现 selected=true
+    @Test
+    fun `C-11 手绘默认选中_高亮只落在手绘`() {
+        val selected = MapCollectRules.toolbar(drawSelected = true)
+        assertTrue(selected.first { it.id == MapCollectRules.CollectToolId.DRAW }.selected)
+        // 互斥：模式类之外不出现选中态（轨迹是占位，完成/回退/中心是动作）
+        assertEquals(
+            listOf(MapCollectRules.CollectToolId.DRAW),
+            selected.filter { it.selected }.map { it.id }
+        )
+        // 默认不选中（旧调用点不变）
+        assertTrue(MapCollectRules.toolbar().none { it.selected })
+        assertEquals(
+            true,
+            com.example.xiaofucamera.core.CollectAppendFlowRules.DEFAULT_DRAW_ON_LAYER_SELECT
+        )
+    }
+
+    // C-10 编辑下拉只列眼睛打开的可采 SHP 层；全关时上层提示「没有可以编辑的图层」
     @Test
     fun `C-10 编辑下拉只列眼睛打开的可采SHP层`() {
         val visibleShp = MapLayer(

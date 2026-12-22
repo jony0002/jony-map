@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -77,6 +78,7 @@ fun MapBottomBar(
 /** 按钮 id → 图标。后续按钮在此追加（清单见 [MapBottomBarRules.actions]）。 */
 private fun iconOf(id: String): ImageVector = when (id) {
     MapBottomBarRules.ACTION_ATTRIBUTE -> Icons.Outlined.Info
+    MapBottomBarRules.ACTION_DELETE -> Icons.Outlined.Delete
     MapBottomBarRules.ACTION_COLLECT -> Icons.Default.Edit
     else -> Icons.Outlined.Info
 }

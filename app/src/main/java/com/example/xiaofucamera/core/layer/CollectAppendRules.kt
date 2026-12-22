@@ -11,6 +11,15 @@ sealed class AppendFeatureResult {
 }
 
 /**
+ * 要素删除结果（12-22 晚拍板：选中图斑/点可删除；UI 层消费）。
+ * 成功带删除后总要素数（删除的下标 = 调用入参，不重复携带）。
+ */
+sealed class DeleteFeatureResult {
+    data class Deleted(val featureCount: Int) : DeleteFeatureResult()
+    data class Rejected(val code: String, val message: String) : DeleteFeatureResult()
+}
+
+/**
  * 采集手绘追加写回的可写门与字段取值规则（块3，2026-12-21 拍板）。
  *
  * 口径：

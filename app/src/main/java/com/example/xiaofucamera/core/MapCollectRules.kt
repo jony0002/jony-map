@@ -28,6 +28,12 @@ object MapCollectRules {
         val enabled: Boolean,
         /** 占位提示（非 null = 点击只提示、不执行功能；块1 手绘/轨迹走这里）。 */
         val placeholderHint: String? = null,
+        /**
+         * 选中高亮（12-22 晚拍板，MapZone `CreateToolFragment.Q0` 同策略）：
+         * 当前绘制方式高亮渲染（选中色），互斥单选——手绘默认选中，
+         * 只有模式类工具（手绘/轨迹）会出现 true。
+         */
+        val selected: Boolean = false,
     )
 
     const val LABEL_DRAW = "手绘"
@@ -109,12 +115,17 @@ object MapCollectRules {
      * - DONE：写回入口唯一在此——草稿非空 → 提交写回，成功后退出采集态（12-22 拍板，
      *   失败保草稿留采集态）；空草稿/未绘制直接退出。
      */
-    fun toolbar(hasUndoableDraft: Boolean = false): List<CollectTool> = listOf(
+    /**
+     * @param drawSelected 手绘是否处于选中态（12-22 晚拍板：选层后默认 true，
+     *   UI 按 drawMode 传入；MapZone Q0 选中高亮同策略）
+     */
+    fun toolbar(hasUndoableDraft: Boolean = false, drawSelected: Boolean = false): List<CollectTool> = listOf(
         CollectTool(
             id = CollectToolId.DRAW,
             label = LABEL_DRAW,
             enabled = true,
             placeholderHint = null,
+            selected = drawSelected,
         ),
         CollectTool(
             id = CollectToolId.TRACK,

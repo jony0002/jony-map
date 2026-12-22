@@ -12,6 +12,8 @@ import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.core.layer.LayerRegistry
 import com.example.xiaofucamera.data.layer.LayerCacheManager
 import com.example.xiaofucamera.data.layer.ShpLayerAppender
+import com.example.xiaofucamera.data.layer.ShpLayerDeleter
+import com.example.xiaofucamera.core.layer.DeleteFeatureResult
 import com.example.xiaofucamera.data.layer.ShpLayerStore
 import com.example.xiaofucamera.core.MapLayerSpotRing
 import com.example.xiaofucamera.core.PermissionManager
@@ -3354,6 +3356,115 @@ class AppViewModel @Inject constructor(
                             "name=${outcome.nameValue} rebuilt=${rebuilt != null}"
                     )
                     onResult(AppendFeatureResult.Appended(outcome.featureCount, outcome.nameValue))
+                }
+            }
+        }
+    }
+
+    /**
+     * 12-22 晚拍板：删除选中要素（SHP 直读层，1 条）。
+     *
+     * 链路与追加同源：IO 调 [ShpLayerDeleter.delete]（写前门 + 指纹双检 + 原子交换 + 回读自检）→
+     * 成功则 1) 重建内存层（[ShapefileImporter.build] 同链，剩余要素立即上屏；被删下标之后的
+     * 要素下标**前移 1**——调用方必须同步清理选中，本函数不替调用方清）；2) `shpMeta.featureCount`
+     * 减一并保存（[updateMapLayers] 统一入口）；3) 显式 `invalidateLayer(dir)`。
+     * 失败只回调原因，不碰任何文件。结果在主线程回调。
+     */
+    fun deleteFeatureFromShp(
+        layer: MapLayer,
+        featureIndex: Int,
+        onResult: (DeleteFeatureResult) -> Unit,
+    ) {
+        val path = layer.filePath
+        val dirName = path?.let { File(it).parentFile?.name }
+        if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
+            onResult(DeleteFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "图层文件路径缺失（只读）"))
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+                    ShpLayerDeleter(dataRoot).delete(dirName, featureIndex)
+                }.getOrElse { e ->
+                    ShpLayerDeleter.Outcome.Rejected(
+                        EditGeometry(
+                            EditGeometryCode.IO_ERROR,
+                            "删除失败：${e.message ?: e.javaClass.simpleName}"
+                        )
+                    )
+                }
+            }
+            when (outcome) {
+                is ShpLayerDeleter.Outcome.Rejected -> {
+                    android.util.Log.w(
+                        "XC_Append",
+                        "删除失败 layer=${layer.name} index=$featureIndex code=${outcome.error.code} reason=${outcome.error.message}"
+                    )
+                    onResult(DeleteFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
+                }
+                is ShpLayerDeleter.Outcome.Deleted -> {
+                    val rebuilt = vectorWorkMutex.withLock {
+                        _vectorWorkBusy.update { true }
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
+                                    File(path),
+                                    layer.shpMeta?.nameField ?: layer.idField,
+                                )
+                                if (built.layerName == layer.name) built else VectorSpotLayer(
+                                    layerName = layer.name,
+                                    sourceName = built.sourceName,
+                                    idField = built.idField,
+                                    spotIds = built.spotIds,
+                                    rawSpotIds = built.rawSpotIds,
+                                    store = built.store,
+                                    dbfEncoding = built.dbfEncoding,
+                                )
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w(
+                                "XC_Append",
+                                "删除后重建内存层失败「${layer.name}」：${e.message}（磁盘已写入，重启可恢复）"
+                            )
+                            null
+                        } finally {
+                            _vectorWorkBusy.update { false }
+                        }
+                    }
+                    if (rebuilt != null) {
+                        val existing = spotRepository.vectorLayers.value.firstOrNull {
+                            it.layerName == layer.name || it.store.shpPath == path
+                        }
+                        runCatching {
+                            if (existing != null && existing.layerName != rebuilt.layerName) {
+                                spotRepository.removeVectorLayer(existing.layerName)
+                            }
+                            spotRepository.importVectorLayer(rebuilt)
+                        }.onFailure {
+                            android.util.Log.w("XC_Append", "删除后替换运行时图层失败：${it.message}")
+                        }
+                    }
+                    val updated = _mapLayers.value.map { l ->
+                        if (l.id == layer.id && l.shpMeta != null) {
+                            l.copy(shpMeta = l.shpMeta.copy(featureCount = outcome.featureCount))
+                        } else {
+                            l
+                        }
+                    }
+                    updateMapLayers(updated)
+                    withContext(Dispatchers.IO) {
+                        runCatching { layerCacheManager().invalidateLayer(outcome.dirName) }
+                            .onFailure {
+                                android.util.Log.w("XC_Append", "删除后缓存失效失败：${it.message}")
+                            }
+                    }
+                    android.util.Log.i(
+                        "XC_Append",
+                        "删除后刷新 layer=${layer.name} deleted=${outcome.deletedIndex} " +
+                            "featureCount=${outcome.featureCount} rebuilt=${rebuilt != null}"
+                    )
+                    onResult(DeleteFeatureResult.Deleted(outcome.featureCount))
                 }
             }
         }
