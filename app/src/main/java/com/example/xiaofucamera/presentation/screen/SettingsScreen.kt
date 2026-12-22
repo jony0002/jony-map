@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.VpnKey
@@ -108,6 +109,9 @@ fun SettingsScreen(
     /** r56c：分桶渲染开关（false = 逐要素绘制，r55 行为；用于现场回退与保真对比）。 */
     mapRenderBuckets: Boolean = true,
     onToggleMapRenderBuckets: (Boolean) -> Unit = {},
+    // 1.1.0 主库阶段1（拍板 §2.26：默认关，仅实验入口；真机验证通过再议默认开）
+    mainDbImportFlag: Boolean = false,
+    onToggleMainDbImport: (Boolean) -> Unit = {},
     // ---- V1.5-004 / P0-3（12-15 R30，Q5）：屏上三档阈值（AR 分组，现场可调） ----
     displayThresholds: com.example.xiaofucamera.core.ar.DisplayThresholds =
         com.example.xiaofucamera.core.ar.DisplayThresholds.DEFAULT,
@@ -429,6 +433,21 @@ fun SettingsScreen(
                     },
                     checked = mapRenderBuckets,
                     onCheckedChange = onToggleMapRenderBuckets
+                )
+            }
+            item {
+                // 1.1.0 主库阶段1 实验开关（拍板 §2.26）：开=暴露"导入为工程主库"问询 +
+                // 启动加载主库层；关=纯 SHP 双轨，逐位回退。默认关，真机验证通过再议默认开。
+                SettingRow(
+                    icon = Icons.Default.Storage,
+                    title = "实验：工程主库（SQLite）",
+                    description = if (mainDbImportFlag) {
+                        "当前：开（SHP 导入时可选择写入工程主库；启动加载主库图层）"
+                    } else {
+                        "当前：关（默认，仅 SHP 图层）"
+                    },
+                    checked = mainDbImportFlag,
+                    onCheckedChange = onToggleMainDbImport
                 )
             }
             item {

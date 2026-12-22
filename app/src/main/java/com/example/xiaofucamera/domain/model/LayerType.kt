@@ -17,5 +17,12 @@ enum class LayerType {
     SPOT_PACK,
 
     /** 3D GeoJSON（D2.5 第二包）：顶点可带 z，AR 走顶点高程而非地面平面。 */
-    GEOJSON
+    GEOJSON,
+
+    /**
+     * 主库图层（1.1.0 主库阶段 1，拍板 §2.26）：数据在 `<工程>/<工程名>.db`，
+     * 渲染走 features（视口查询拉取，同 KML 链）；不建 cacheDir 派生缓存（库内索引即索引）。
+     * 尾部追加（同 SPOT_PACK 纪律：已有持久化数据的序号不受影响）。
+     */
+    MAIN_DB
 }

@@ -109,6 +109,8 @@ fun AppNavHost(
     val mapLayerWriteFormatV1 by appViewModel.mapLayerWriteFormatV1.collectAsStateWithLifecycle()
     // r56c：分桶渲染开关（关 = 逐要素绘制，r55 行为）
     val mapRenderBuckets by appViewModel.mapRenderBuckets.collectAsStateWithLifecycle()
+    // 1.1.0 主库阶段1（实验 flag，默认关）
+    val mainDbImportFlag by appViewModel.mainDbImportFlag.collectAsStateWithLifecycle()
     val folderTree by appViewModel.folders.collectAsStateWithLifecycle()
     val pendingSelectFolderId by
         appViewModel.pendingSelectFolderId.collectAsStateWithLifecycle()
@@ -642,6 +644,9 @@ fun AppNavHost(
                 // r56c 分桶渲染回退开关（关 = 逐要素绘制，立即生效）
                 mapRenderBuckets = mapRenderBuckets,
                 onToggleMapRenderBuckets = appViewModel::setMapRenderBuckets,
+                // 1.1.0 主库阶段1 实验开关（默认关）
+                mainDbImportFlag = mainDbImportFlag,
+                onToggleMainDbImport = appViewModel::setMainDbImportFlag,
                 // V1.5-004 / P0-3（Q5）：三档阈值现场可调（AR 分组）
                 displayThresholds = displayThresholds,
                 onDisplayThresholdsChange = appViewModel::setDisplayThresholds,
@@ -737,6 +742,11 @@ fun AppNavHost(
                 settings = settings,
                 // r56c：分桶渲染开关（关 = 逐要素绘制，立即生效）
                 mapRenderBuckets = mapRenderBuckets,
+                // 1.1.0 主库阶段1：SHP 导入去向问询 + 主库导入回调（flag 关时零行为变化）
+                mainDbImportFlag = mainDbImportFlag,
+                onMainDbImport = { shpFile, displayName, idField, onDone, onError ->
+                    appViewModel.importShpFileToMainDb(shpFile, displayName, idField, { onDone() }, onError)
+                },
                 onPhotoCaptured = { appViewModel.loadPhotos() },
                 locationRepository = mapViewModel.locationRepository,
                 permissionManager = appViewModel.permissionManager,

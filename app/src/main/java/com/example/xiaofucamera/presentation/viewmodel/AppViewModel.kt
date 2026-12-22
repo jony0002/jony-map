@@ -242,6 +242,104 @@ class AppViewModel @Inject constructor(
         )
     }
 
+    /**
+     * 主库导入 flag（1.1.0 主库阶段 1，拍板 §2.26：**默认关闭**，仅实验入口开启；
+     * 关 flag 即回纯 SHP 双轨，真机验证通过再议默认开）。
+     */
+    private val _mainDbImportFlag = MutableStateFlow(
+        com.example.xiaofucamera.data.store.MainDbBridge.flagEnabled(appContext)
+    )
+    val mainDbImportFlag: StateFlow<Boolean> = _mainDbImportFlag.asStateFlow()
+
+    fun setMainDbImportFlag(enabled: Boolean) {
+        com.example.xiaofucamera.data.store.MainDbBridge.setFlag(appContext, enabled)
+        _mainDbImportFlag.value = enabled
+    }
+
+    /**
+     * SHP → 主库导入（实验入口，flag 开时暴露；[ShpImporter] 分批事务/续传/汇总 audit）。
+     * 源经 SAF 复制到临时目录（[SafShpCopier] 复用），导入后删除临时副本——
+     * "源 SHP 不复制进工程目录"拍板口径：工程目录只见 `<工程名>.db`。
+     */
+    fun importShpToMainDb(
+        treeUri: Uri,
+        shpDisplayName: String,
+        displayName: String,
+        idField: String?,
+        onDone: (com.example.xiaofucamera.data.store.MainDbBridge.ImportOutcome) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                _vectorWorkBusy.update { true }
+                try {
+                    val outcome = withContext(Dispatchers.IO) {
+                        val tmpDir = File(appContext.cacheDir, "maindb_import_${System.currentTimeMillis()}")
+                        runCatching { tmpDir.mkdirs() }
+                        try {
+                            val copied = com.example.xiaofucamera.data.parser.shp.SafShpCopier.copyShpSet(
+                                appContext, treeUri, shpDisplayName, tmpDir
+                            ) { _, _ -> }
+                            com.example.xiaofucamera.data.store.MainDbBridge.importShpToMainDb(
+                                appContext, copied.shpFile, displayName, idField
+                            )
+                        } finally {
+                            tmpDir.deleteRecursively()
+                        }
+                    }
+                    android.util.Log.i(
+                        com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                        "主库导入完成「$displayName」：${outcome.importedCount} 要素"
+                    )
+                    onDone(outcome)
+                } catch (failure: Exception) {
+                    reportFailure("importShpToMainDb", failure)
+                    onError(failure.message ?: "主库导入失败")
+                } finally {
+                    _vectorWorkBusy.update { false }
+                }
+            }
+        }
+    }
+
+    /**
+     * SHP 文件（本地路径）→ 主库导入。MapScreen SAF 拷贝链已有暂存副本
+     * （SafShpCopier 落 staging，shp/dbf 同目录），直接入桥不二次拷贝；
+     * 暂存目录由调用方在 onDone/onError 里清理。成功后重载图层（主库层进渲染链）。
+     */
+    fun importShpFileToMainDb(
+        shpFile: File,
+        displayName: String,
+        idField: String?,
+        onDone: (com.example.xiaofucamera.data.store.MainDbBridge.ImportOutcome) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                _vectorWorkBusy.update { true }
+                try {
+                    val outcome = withContext(Dispatchers.IO) {
+                        com.example.xiaofucamera.data.store.MainDbBridge.importShpToMainDb(
+                            appContext, shpFile, displayName, idField
+                        )
+                    }
+                    android.util.Log.i(
+                        com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                        "主库导入完成「$displayName」：${outcome.importedCount} 要素"
+                    )
+                    // 主库层只在 loadMapLayers 挂接（库即真相），导入成功后重载进渲染链。
+                    loadMapLayers()
+                    onDone(outcome)
+                } catch (failure: Exception) {
+                    reportFailure("importShpFileToMainDb", failure)
+                    onError(failure.message ?: "主库导入失败")
+                } finally {
+                    _vectorWorkBusy.update { false }
+                }
+            }
+        }
+    }
+
     private val _currentPhotoIndex = MutableStateFlow(-1)
     val currentPhotoIndex: StateFlow<Int> = _currentPhotoIndex.asStateFlow()
 
@@ -3781,7 +3879,26 @@ class AppViewModel @Inject constructor(
                 // r56b：v1 旧文件读出来是内联 Map，这里补一次列式化（v2 读出来已经是列式，
                 // columnizeAll 幂等直接原样返回）。内存口径因此与 v2 文件一致。
                 .onSuccess { layers ->
-                    _mapLayers.update { MapLayerColumnizer.columnizeAll(layers) }
+                    // 主库层（1.1.0 阶段1 工单 §1 接入点）：flag 开时从工程主库读层，
+                    // 追加进渲染链（走既有 MapLayer.features 提取）。只进内存 `_mapLayers`、
+                    // **不写 map_layers.json**（saveLayers 已在上面完成）——库即真相，与 SHP
+                    // 层"文件即真相"分轨。flag 关 / 库不存在 / 打开失败 = 空追加，零行为变化。
+                    val mainDbLayers = runCatching {
+                        withContext(Dispatchers.IO) {
+                            com.example.xiaofucamera.data.store.MainDbBridge
+                                .loadMainDbLayers(appContext, "default")
+                        }
+                    }.getOrElse { failure ->
+                        Log.w(
+                            com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                            "主库层加载失败（跳过，不影响 SHP 层）：${failure.message}"
+                        )
+                        emptyList()
+                    }
+                    _mapLayers.update {
+                        MapLayerColumnizer.columnizeAll(layers) +
+                            mainDbLayers.map(MapLayerColumnizer::columnize)
+                    }
                     restoreDataShpLayers(layers)
                 }
                 .onFailure { failure -> reportFailure("loadMapLayers", failure) }

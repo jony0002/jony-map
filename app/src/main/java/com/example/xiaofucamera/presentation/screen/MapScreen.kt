@@ -155,6 +155,14 @@ fun MapScreen(
      * 现场回退与保真 A/B 对比都靠它，所以必须是**运行时参数**而不是编译期常量。
      */
     mapRenderBuckets: Boolean = true,
+    /**
+     * 1.1.0 主库阶段1（拍板 §2.26：flag 默认关，仅实验入口）：true = SHP 导入时问询
+     * 「导入为工程主库还是 SHP 图层」，主库层由 AppViewModel 的 loadMapLayers 挂接渲染。
+     */
+    mainDbImportFlag: Boolean = false,
+    /** 主库导入入口（SAF 暂存副本直入；暂存目录由调用方在回调里清理）。 */
+    onMainDbImport: (shpFile: File, displayName: String, idField: String?, onDone: () -> Unit, onError: (String) -> Unit) -> Unit =
+        { _, _, _, _, _ -> },
     onPhotoCaptured: () -> Unit,
     /** 实时定位的唯一来源；相机页订阅的是同一个单例（引用计数订阅） */
     locationRepository: LocationRepository,
@@ -511,6 +519,15 @@ fun MapScreen(
     )
     var pendingShpConflict by remember { mutableStateOf<ShpConflict?>(null) }
 
+    // 1.1.0 主库阶段1：SHP 导入去向问询状态（flag 开时 SAF 拷贝完成先问、再分流）
+    class ShpDestinationChoice(
+        val stagedShp: File,
+        val displayName: String,
+        val idField: String?,
+        val stagingDir: File?,
+    )
+    var pendingShpDestination by remember { mutableStateOf<ShpDestinationChoice?>(null) }
+
     fun finishShpImport(
         imported: ShpLayerImporter.Outcome.Imported,
         idField: String?,
@@ -685,7 +702,18 @@ fun MapScreen(
             val remembered = context.getSharedPreferences(
                 SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
             ).getString(layerBase, null)
-            startShpBuild(result.shpFile, remembered, displayName = base, stagingDir = staging)
+            // 1.1.0 主库阶段1（flag 默认关）：flag 开时先问去向——主库 or SHP 图层；
+            // flag 关走原路径逐位不变。暂存目录两种去向都要留到导入完成后清。
+            if (mainDbImportFlag) {
+                pendingShpDestination = ShpDestinationChoice(
+                    stagedShp = result.shpFile,
+                    displayName = base,
+                    idField = remembered,
+                    stagingDir = staging,
+                )
+            } else {
+                startShpBuild(result.shpFile, remembered, displayName = base, stagingDir = staging)
+            }
         }.onFailure {
             staging.deleteRecursively()
             if (it is SafShpCopier.ShpFileNotFoundException) {
@@ -2630,6 +2658,61 @@ fun MapScreen(
                         TextButton(onClick = {
                             pendingShpConflict = null
                             conflict.stagingDir?.deleteRecursively()
+                        }) { Text("取消") }
+                    }
+                )
+            }
+            // 1.1.0 主库阶段1：SHP 导入去向问询（仅实验 flag 开时出现，见 runSafCopy 分流）
+            pendingShpDestination?.let { choice ->
+                AlertDialog(
+                    onDismissRequest = {
+                        pendingShpDestination = null
+                        choice.stagingDir?.deleteRecursively()
+                    },
+                    title = { Text("导入「${choice.displayName}」到哪里？") },
+                    text = {
+                        Text(
+                            "工程主库（实验）：写入统一 SQLite 主库，图层由库管理，支持导出 GeoJSON/GPKG/SHP。\n" +
+                                "SHP 图层：按现有方式建直读图层（行为与关闭实验开关时完全一致）。"
+                        )
+                    },
+                    confirmButton = {
+                        Row {
+                            TextButton(onClick = {
+                                pendingShpDestination = null
+                                val staging = choice.stagingDir
+                                onMainDbImport(
+                                    choice.stagedShp, choice.displayName, choice.idField,
+                                    {
+                                        staging?.deleteRecursively()
+                                        Toast.makeText(
+                                            context,
+                                            "已导入工程主库「${choice.displayName}」",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                    { message ->
+                                        staging?.deleteRecursively()
+                                        android.util.Log.e("XC_MainDb", "主库导入失败：$message")
+                                        Toast.makeText(
+                                            context, "主库导入失败：$message", Toast.LENGTH_LONG
+                                        ).show()
+                                    },
+                                )
+                            }) { Text("导入为主库") }
+                            TextButton(onClick = {
+                                pendingShpDestination = null
+                                startShpBuild(
+                                    choice.stagedShp, choice.idField,
+                                    displayName = choice.displayName, stagingDir = choice.stagingDir
+                                )
+                            }) { Text("导入为 SHP 图层") }
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            pendingShpDestination = null
+                            choice.stagingDir?.deleteRecursively()
                         }) { Text("取消") }
                     }
                 )

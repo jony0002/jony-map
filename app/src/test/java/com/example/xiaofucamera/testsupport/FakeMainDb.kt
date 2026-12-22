@@ -1,0 +1,148 @@
+package com.example.xiaofucamera.testsupport
+
+import com.example.xiaofucamera.data.store.AuditEntry
+import com.example.xiaofucamera.data.store.FeatureInsert
+import com.example.xiaofucamera.data.store.FeatureRow
+import com.example.xiaofucamera.data.store.FieldDefRow
+import com.example.xiaofucamera.data.store.LayerRow
+import com.example.xiaofucamera.data.store.MainDbApi
+import com.example.xiaofucamera.data.store.MainDbSchema
+import com.example.xiaofucamera.data.store.SeqRow
+
+/**
+ * 内存假 [MainDbApi]（JVM 单测；编排逻辑测 T-D03/06/07/12/15）。
+ * 事务语义：commit=false 时回滚到 begin 快照（要素/seq/meta/audit 全量回滚）。
+ */
+class FakeMainDb(
+    @Volatile var rtree: Boolean = true,
+) : MainDbApi {
+
+    val meta = LinkedHashMap<String, String>()
+    val layers = LinkedHashMap<Long, LayerRow>()
+    val fieldDefs = LinkedHashMap<Long, MutableList<FieldDefRow>>()
+    val features = LinkedHashMap<Long, MutableList<FeatureRow>>()
+    val seqs = LinkedHashMap<Long, SeqRow>()
+    val audits = mutableListOf<AuditEntry>()
+    var transactions = 0
+    var committed = 0
+    var rolledBack = 0
+    var failNextInsert = false
+
+    private var nextLayerId = 1L
+    private var nextAuditId = 1L
+
+    // 事务快照
+    private var snapshot: Snapshot? = null
+    private class Snapshot(
+        val meta: Map<String, String>,
+        val layers: Map<Long, LayerRow>,
+        val fieldDefs: Map<Long, List<FieldDefRow>>,
+        val features: Map<Long, List<FeatureRow>>,
+        val seqs: Map<Long, SeqRow>,
+        val audits: List<AuditEntry>,
+    )
+
+    override fun getMeta(key: String): String? = meta[key]
+    override fun setMeta(key: String, value: String) { meta[key] = value }
+
+    override fun registerLayer(
+        name: String,
+        geomType: String,
+        nameField: String?,
+        source: String,
+        fields: List<FieldDefRow>,
+        createdAt: String,
+    ): Long {
+        findLayerByName(name)?.let { return it.layerId }
+        val id = nextLayerId++
+        layers[id] = LayerRow(id, name, geomType, 4490, nameField, createdAt, source)
+        fieldDefs[id] = fields.toMutableList()
+        return id
+    }
+
+    override fun listLayers(): List<LayerRow> = layers.values.toList()
+    override fun findLayerByName(name: String): LayerRow? = layers.values.firstOrNull { it.name == name }
+    override fun deleteLayer(layerId: Long) {
+        layers.remove(layerId); fieldDefs.remove(layerId); features.remove(layerId); seqs.remove(layerId)
+    }
+
+    override fun listFieldDefs(layerId: Long): List<FieldDefRow> =
+        fieldDefs[layerId]?.sortedBy { it.ord } ?: emptyList()
+
+    override fun insertFeatureBatch(
+        layerId: Long,
+        rows: List<FeatureInsert>,
+        columns: List<MainDbSchema.FeatureColumn>,
+        bboxFallback: Boolean,
+    ): Int {
+        if (failNextInsert) {
+            failNextInsert = false
+            throw IllegalStateException("模拟插入失败（T-D06）")
+        }
+        val list = features.getOrPut(layerId) { mutableListOf() }
+        for (row in rows) {
+            list += FeatureRow(fid = list.size + 1L, jonyid = row.jonyid, geom = row.geom, attrs = row.attrs)
+        }
+        return rows.size
+    }
+
+    override fun countFeatures(layerId: Long): Int = features[layerId]?.size ?: 0
+
+    override fun queryViewport(
+        layerId: Long,
+        minLon: Double,
+        minLat: Double,
+        maxLon: Double,
+        maxLat: Double,
+        limit: Int,
+        offset: Int,
+    ): List<FeatureRow> {
+        val all = features[layerId] ?: return emptyList()
+        // 假实现按 jonyid 顺序分页（bbox 过滤不模拟——编排测只关心分页/数量）
+        return all.drop(offset).take(limit)
+    }
+
+    override fun readSeq(layerId: Long): SeqRow? = seqs[layerId]
+    override fun writeSeq(layerId: Long, nextId: Long, maxUsedId: Long) {
+        seqs[layerId] = SeqRow(nextId, maxUsedId)
+    }
+
+    override fun insertAudit(entry: AuditEntry): Long {
+        audits += entry
+        return nextAuditId++
+    }
+
+    override fun rtreeAvailable(): Boolean = rtree
+    override fun integrityCheck(): String = "ok"
+    override fun vacuumInto(targetPath: String): Long = 0
+    override fun tableNames(): List<String> = layers.keys.map { "feat_$it" }.sorted()
+
+    override fun beginTransaction() {
+        check(snapshot == null) { "嵌套事务" }
+        transactions++
+        snapshot = Snapshot(
+            meta.toMap(), layers.toMap(),
+            fieldDefs.mapValues { it.value.toList() },
+            features.mapValues { it.value.toList() },
+            seqs.toMap(), audits.toList(),
+        )
+    }
+
+    override fun endTransaction(commit: Boolean) {
+        val snap = snapshot ?: throw IllegalStateException("无活动事务")
+        snapshot = null
+        if (commit) {
+            committed++
+        } else {
+            rolledBack++
+            meta.clear(); meta.putAll(snap.meta)
+            layers.clear(); layers.putAll(snap.layers)
+            fieldDefs.clear(); fieldDefs.putAll(snap.fieldDefs.mapValues { it.value.toMutableList() })
+            features.clear(); features.putAll(snap.features.mapValues { it.value.toMutableList() })
+            seqs.clear(); seqs.putAll(snap.seqs)
+            audits.clear(); audits.addAll(snap.audits)
+        }
+    }
+
+    override fun close() {}
+}

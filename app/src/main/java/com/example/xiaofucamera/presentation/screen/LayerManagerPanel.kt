@@ -1240,6 +1240,7 @@ private fun legacyIcon(type: LayerType): ImageVector = when (type) {
     LayerType.GEOJSON -> Icons.Outlined.Square
     LayerType.PHOTO -> Icons.Outlined.Square
     LayerType.SPOT_PACK -> Icons.Outlined.Adjust
+    LayerType.MAIN_DB -> Icons.Outlined.Square
 }
 
 private fun typeName(type: LayerType): String = when (type) {
@@ -1249,4 +1250,5 @@ private fun typeName(type: LayerType): String = when (type) {
     LayerType.GEOJSON -> "3D"
     LayerType.PHOTO -> "相片"
     LayerType.SPOT_PACK -> "图斑"
+    LayerType.MAIN_DB -> "主库"
 }

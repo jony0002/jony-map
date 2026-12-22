@@ -350,6 +350,14 @@
 - **三问拍板（Accepted）**：①版本 **bump 1.1.0**（主库阶段 1），versionCode 按现有规则递增，执行单标"1.1.0 主库阶段 1"，不沿用 1.0.0 混包；②**feature flag 默认关闭**（`feature_main_db_import`，入口放设置/实验功能），阶段 1 仅调试/实验入口开启，双轨过渡，关 flag 即回纯 SHP；真机验证通过再议默认开，不默认暴露给外业；③Mate 70 Pro 本轮可用则排 **V-2（MANAGE+FUSE WAL）**，与旧仓 0.8.16 启动画面验证**另线跑、证据分开、不混场**；不可用则先交 V-1（LYA-AL00）+模拟器、V-2 挂账写清，**不得拿模拟器替代 MANAGE/FUSE 结论**。
 - **落码边界（按阶段 1 工单）**：只做 schema/建库/导入/视口读图/导出/MANAGE 引导/三段式迁移/T-D01~T-D15/真机项；不做阶段 2+ 全部、AR O-15、旧仓、RTK/ARCore；不把 LayerCacheManager 接主库层；不改 namespace/包名/applicationId。回滚=flag 关闭回纯 SHP 双轨；迁移失败保留旧库。质量门：全量单测→dex 抽查→签名→SHA-256→LOCAL=REMOTE→执行单（写清 V-1/V-2 与挂账）。
 
+### 2.27 2026-12-22（晚·十三）**阶段 1 落码完成 + 质量门全过**（1.1.0 主库阶段 1）
+
+- **落码**（按 §2.26 边界 + 阶段 1 工单）：库侧 10 文件（StoragePolicy/MainDbSchema/WkbCodec/MainDbApi/SeqAllocator/ShpImporter/MainDbExporter/ProjectDb/ManageAccessGuide/MainDbBridge）+ 单测 41 例（FakeMainDb 内存假实现，编排逻辑 JVM 可测、真 SQLite 留真机验证）；flag 流收尾：loadMapLayers merged 后追加主库层（**不写 map_layers.json，库即真相**；flag 关=空追加零行为变化）、MainDbBridge 加载前库文件存在性防呆（防"flag 开未导入"凭空建空库）、AppViewModel.importShpFileToMainDb（mutex 护栏+成功后重载图层）、MapScreen 导入去向问询对话框（flag 开时「主库/SHP 图层」二选一，暂存目录两去向都导入完清理）、SettingsScreen 实验开关行、AppNavHost 两处接线、versionCode 2/versionName 1.1.0。
+- **修正一处工单假设**：本仓**无独立 ShpParser**——主库导入源解析改走既有 `ShapefileImporter.probe+build`（prj→4326 变换+内存预算护栏复用；几何取 originalRing 未抽稀优先/simplifiedRing 兜底，属性走 DbfAttributeReader 编码降级链）。
+- **质量门**：编译 RC=0；全量单测 **2258/0 失败/2 skipped**（主库 41 例全绿）；dex 抽查 classes3.dex 命中 MainDbBridge/StoragePolicy（dexdump 对已签名 APK 抽取失败属 Windows 工具问题，改解包 grep 类名字符串）；zipalign+apksigner（ks-pass 同名 pass 文件，未传 key-pass）verify 证书 CN=JONY Field Camera；**APK SHA-256 `7bf722cb…c6e49d`**；产物 `tem/JonyMap/d011/JonyMap-1.1.0.apk`。
+- **真机挂账（如实）**：V-1（LYA-AL00 A10 根路径全链路）/V-2（Mate 70 Pro MANAGE+FUSE WAL）/V-3（rtree+GPKG pyogrio 直读）**均未跑**，执行单如实写清，不拿模拟器替代 MANAGE/FUSE 结论。
+- 执行单：`tem/JonyMap/d011/执行单_1.1.0主库阶段1.md`；提交与 LOCAL=REMOTE 核对见 commit 记录。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。
