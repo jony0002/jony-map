@@ -28,9 +28,13 @@ class ProjectDb private constructor(
             val parent = dbFile.parentFile
             if (parent != null && !parent.isDirectory) parent.mkdirs()
             val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
-            // PRAGMA 基线（定稿 §2）
-            db.execSQL("PRAGMA busy_timeout=30000")
-            db.execSQL("PRAGMA foreign_keys=ON")
+            // PRAGMA 基线（定稿 §2）。
+            // ⚠️ 12-23 真机实证（PLR-AL30/A12 探针 T8，d011/V-Fallback）：**华为框架拒收
+            // PRAGMA-via-execSQL**（报 "Queries can be performed using ... rawQuery methods
+            // only, (OS error - 2)"，通图系源码同样走 rawQuery/Config 路线避开）——
+            // PRAGMA 一律走 rawQuery，execSQL 只留 DDL/DML/VACUUM。
+            db.rawQuery("PRAGMA busy_timeout=30000", null).use { it.moveToFirst() }
+            db.rawQuery("PRAGMA foreign_keys=ON", null).use { it.moveToFirst() }
             runCatching {
                 db.rawQuery("PRAGMA journal_mode=WAL", null).use { it.moveToFirst() }
             }.onFailure { e ->

@@ -366,6 +366,16 @@
 - **坐标链核实（代码级确认）**：源 SHP（.prj）→ `PrjTransform.toWgs84` **一次**（`ShapefileImporter.build`/`SpotGeometryStore.readOriginalRing` 内）→ 4326 经纬度 → `originalRing`（缺失回退 `simplifiedRing`）→ `WkbCodec.encode` 纯几何构造+JTS WKBWriter **零变换** → 原样 WKB 入库；库层 `srid` 按拍板声明 4490。**无二次转换，确认成立**；4490（CGCS2000）与 4326（WGS84）经纬度互用为既有 SHP/渲染/定位链现状语义，椭球差异厘米级低于源数据与定位精度，不构成新误差源。
 - 文档改动随 doc commit 推送（零代码，无重编需要）。
 
+### 2.29 2026-12-23（早）**V-Fallback 趟（PLR-AL30/A12）+ 真机双缺陷 hotfix1/2 + 单库统一**
+
+- **设备实况与拍板**：连接 PLR-AL30/A12 ≠ V-1 设计对象 LYA-AL00/A10；用户拍板卸旧装新跑兜底分支趟（单独立账 V-Fallback 不冒充 V-1；LYA-AL00 到位后补真 V-1）。⚠️ applicationId 实为 `com.jony.map`。卸 0.8.20（旧仓包 com.example.xiaofucamera，用户批准）→ 装 1.1.0；`appops` 授 MANAGE（等价 V-2 的 MANAGE 分支本机即测）。
+- **真机发现①（兜底分支结构性缺口）**：A11+ 无 MANAGE 时 SHP 链 staging（`ShpLayerImporter.newStagingDir()` 建在根路径 `/sdcard/JonyMap/data/`）EPERM，整条导入链（含主库问询入口）死在暂存。d010 兜底只覆盖主库文件路径。修复待拍板，阶段 1 不扩面。
+- **真机发现②（hotfix1）**：华为框架**拒收 PRAGMA-via-execSQL**——`execSQL("PRAGMA busy_timeout=30000")` 即抛 `unknown error (Sqlite code 0 SQLITE_OK): Queries can be performed using ... rawQuery methods only, (OS error - 2)`；探针 T6/T7 铁证同设备 SQLite 本体全功能（T7 WAL 甚至成功）。修正：ProjectDb.open 两条 PRAGMA 改 rawQuery（**借鉴通图系源码路线**，用户拍板"可借鉴必借鉴不从头试"）。JVM 单测/模拟器测不出（真机限定）。
+- **真机发现③（hotfix2）**：`importShpToMainDb` 误用 displayName 当工程名（每层一库），违反**单库拍板**且与加载链 default 不一致 → 主库层永远加载不出。修正：`PROJECT_NAME_DEFAULT="default"` 导入/加载/迁移三处同源；用户同时确认路径拍板不变（根目录 JonyMap/Data/<工程名>/）。
+- **V-Fallback 结果矩阵**：T1~T6/T9/T9b 全过（问询框/库文件/9 表+c_<field_id>/audit 一条汇总/**每层独立 seq**/WKB XDR+srid 4490/关 flag 消失/flag 开重启从库恢复）；T7 部分（进渲染链 ✓ 面板 (5)，画布像素级证据未取得——主库层无 zoomTo 接线挂账）；T8 行为证据替代（release 无 run-as）；T10 导出未实测（UI 入口挂账）。证据 `tem/JonyMap/d011/V-Fallback/`。
+- **APK**：hotfix1 `b899a454…0ab7f1` → **hotfix2 `f59eef51…18f740`（当前装机）**，versionCode 2/1.1.0 未变；全量单测复跑 **2258/0**。设备遗留 `/sdcard/JonyMap/data/xiaoban4490/`（hotfix1 错误库残留，删除待示下）。
+- **元教训**：①真机华为 FUSE ≠ 模拟器 FUSE（探针结论不可平移，V-2 项必须真机）；②release 包日志被剥离 → 真机判据用"文件+UI dump+行为"，或借用 debug 探针 app 代打日志；③UI 自动化 dump 会因转场期产生空文件——失败先截图再重试，Toast 文本靠 screencap 抓。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。

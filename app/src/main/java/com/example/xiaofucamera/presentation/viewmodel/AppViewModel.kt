@@ -3886,7 +3886,10 @@ class AppViewModel @Inject constructor(
                     val mainDbLayers = runCatching {
                         withContext(Dispatchers.IO) {
                             com.example.xiaofucamera.data.store.MainDbBridge
-                                .loadMainDbLayers(appContext, "default")
+                                .loadMainDbLayers(
+                                    appContext,
+                                    com.example.xiaofucamera.data.store.MainDbBridge.PROJECT_NAME_DEFAULT
+                                )
                         }
                     }.getOrElse { failure ->
                         Log.w(

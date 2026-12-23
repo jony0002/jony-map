@@ -26,6 +26,14 @@ object MainDbBridge {
     const val TAG = "XC_MainDb"
     const val PREFS_NAME = "main_db_prefs"
 
+    /**
+     * 单工程名（拍板 §2.24：**单库**——所有图层进同一个 `<工程名>.db`，图层以 layer 表
+     * 分行、seq 按 layer_id 独立发号）。⚠️ 12-23 真机修正：导入路径此前误用 displayName
+     * 当工程名（每层一个库），与加载链的 "default" 不一致 → 主库层永远加载不出来；
+     * 统一收敛到本常量，导入/加载/MANAGE 迁移三处同源。
+     */
+    const val PROJECT_NAME_DEFAULT = "default"
+
     // ---- flag ----
 
     fun flagEnabled(context: Context): Boolean =
@@ -83,7 +91,7 @@ object MainDbBridge {
         val dbf = probe.dbfPath?.takeIf { it.exists() }
         val sourceFields: List<String> = probe.fields.map { it.name }
 
-        val db = openMainDb(context, displayName)
+        val db = openMainDb(context, PROJECT_NAME_DEFAULT)
         try {
             val importer = ShpImporter(
                 db = db,
