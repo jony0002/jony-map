@@ -8,6 +8,10 @@ import com.example.xiaofucamera.core.MapLayerColumnizer
 import com.example.xiaofucamera.core.geometry.EditGeometry
 import com.example.xiaofucamera.core.geometry.EditGeometryCode
 import com.example.xiaofucamera.core.layer.AppendFeatureResult
+import com.example.xiaofucamera.core.MapSpotKey
+import com.example.xiaofucamera.data.store.MainDbBridge
+import com.example.xiaofucamera.data.store.MainDbFeatureEditor
+import com.example.xiaofucamera.domain.model.LayerType
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.core.layer.LayerRegistry
 import com.example.xiaofucamera.data.layer.LayerCacheManager
@@ -1183,6 +1187,8 @@ class AppViewModel @Inject constructor(
     private fun hasStableSpotId(layerName: String): Boolean {
         if (spotRepository.findVectorLayer(layerName) != null) return true
         val mapLayer = mapLayers.value.firstOrNull { it.name == layerName } ?: return true
+        // 阶段 2（P2-01）：主库层身份 = JONYID（库 seq，删除不复用）→ 恒稳定可持久化
+        if (mapLayer.type == com.example.xiaofucamera.domain.model.LayerType.MAIN_DB) return true
         return !mapLayer.idField.isNullOrBlank()
     }
 
@@ -1451,8 +1457,8 @@ class AppViewModel @Inject constructor(
             val idx = selection.featureIndex
                 ?.takeIf { layer.features.getOrNull(it) != null }
                 ?: layer.features.indexOfFirst {
-                    com.example.xiaofucamera.core.KmlSpotIdResolver
-                        .spotIdOf(it, layer.idField) == selection.spotId
+                    com.example.xiaofucamera.core.MapSpotKey
+                        .spotIdOf(layer, it) == selection.spotId
                 }
             val feature = layer.features.getOrNull(idx)
             if (feature != null && feature.type != com.example.xiaofucamera.domain.model.FeatureType.POLYGON) {
@@ -1478,8 +1484,8 @@ class AppViewModel @Inject constructor(
         val idx = selection.featureIndex
             ?.takeIf { layer.features.getOrNull(it) != null }
             ?: layer.features.indexOfFirst {
-                com.example.xiaofucamera.core.KmlSpotIdResolver
-                    .spotIdOf(it, layer.idField) == selection.spotId
+                com.example.xiaofucamera.core.MapSpotKey
+                    .spotIdOf(layer, it) == selection.spotId
             }
         val feature = layer.features.getOrNull(idx) ?: return null
         return com.example.xiaofucamera.core.symbol.SymbolResolver
@@ -1564,9 +1570,9 @@ class AppViewModel @Inject constructor(
      */
     private fun reconcileRestoredSelection(selection: SelectedSpot): SelectedSpot? {
         val layer = mapLayers.value.firstOrNull { it.name == selection.packName } ?: return selection
-        if (layer.idField.isNullOrBlank()) return selection
-        val idx = com.example.xiaofucamera.core.KmlSpotIdResolver
-            .featureIndexBySpotId(layer.features, layer.idField, selection.spotId)
+        if (!com.example.xiaofucamera.core.MapSpotKey.isStableKey(layer)) return selection
+        val idx = com.example.xiaofucamera.core.MapSpotKey
+            .featureIndexBySpotId(layer, selection.spotId)
         if (idx < 0) {
             android.util.Log.w(
                 "XC_Restore",
@@ -3357,6 +3363,16 @@ class AppViewModel @Inject constructor(
         // r56b：属性列式化（每要素一份 HashMap → 整层共享 pool + Int 下标）。
         // 放在这里是因为**所有**导入路径（KML/KMZ/SHP/任务包/改字段/改名）都汇聚到这一个
         // 入口，改一处即全覆盖；解析器保持"一行一个 Map"的自然形状不动。
+        // 阶段 2（P2-05）：主库层显隐记忆存独立 prefs（**不写 map_layers.json**——hotfix10 教训：
+        // 落盘前 persistable 过滤照旧，主库层只进内存，显隐跨重启靠 main_db_prefs 的隐藏集恢复）
+        val previousLayers = mapLayers.value
+        val mainLayers = layers.filter { it.type == LayerType.MAIN_DB }
+        mainLayers.forEach { current ->
+            val old = previousLayers.firstOrNull { it.id == current.id }
+            if (old != null && old.isVisible != current.isVisible) {
+                MainDbBridge.setLayerHidden(appContext, current.name, !current.isVisible)
+            }
+        }
         val previousShpDirs = mapLayers.value.shpDirNames()
         val prepared = MapLayerColumnizer.columnizeAll(layers)
         _mapLayers.update { prepared }
@@ -3401,6 +3417,12 @@ class AppViewModel @Inject constructor(
         points: List<GeoCoordinate>,
         onResult: (AppendFeatureResult) -> Unit,
     ) {
+        // 阶段 2（P2-01 / 钉死②）：主库层按 type 分流 → MainDbFeatureEditor（SQLite 单事务）；
+        // SHP 分支以下一行不动（ShpLayerAppender/Deleter 双轨保留）。
+        if (layer.type == LayerType.MAIN_DB) {
+            appendFeatureToMainDb(layer, type, points, onResult)
+            return
+        }
         val path = layer.filePath
         val dirName = path?.let { File(it).parentFile?.name }
         if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
@@ -3511,8 +3533,15 @@ class AppViewModel @Inject constructor(
     fun deleteFeatureFromShp(
         layer: MapLayer,
         featureIndex: Int,
+        selection: SelectedSpot,
         onResult: (DeleteFeatureResult) -> Unit,
     ) {
+        // 阶段 2（P2-10）：主库层按 JONYID 删（SelectedSpot 带 layerId+jonyid，不靠层名反查）；
+        // SHP 分支以下一行不动。
+        if (layer.type == LayerType.MAIN_DB) {
+            deleteFeatureFromMainDb(layer, selection, onResult)
+            return
+        }
         val path = layer.filePath
         val dirName = path?.let { File(it).parentFile?.name }
         if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
@@ -3610,6 +3639,176 @@ class AppViewModel @Inject constructor(
     }
 
     /**
+     * 阶段 2：主库层手绘追加（单事务，见 [MainDbFeatureEditor]）。
+     * 写后**只重读该层**（[MainDbBridge.loadMainDbLayer]，稳定 id 替换 → 采集态/选中态不丢），
+     * 点层落点即写回后自动选中新要素（`JONY<n>`，P2-01/P2-09）。
+     */
+    private fun appendFeatureToMainDb(
+        layer: MapLayer,
+        type: FeatureType,
+        points: List<GeoCoordinate>,
+        onResult: (AppendFeatureResult) -> Unit,
+    ) {
+        val meta = layer.mainDbMeta
+        if (meta == null) {
+            onResult(AppendFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "主库层元数据缺失（只读）"))
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                vectorWorkMutex.withLock {
+                    runCatching {
+                        val db = MainDbBridge.openMainDb(appContext)
+                        try {
+                            MainDbFeatureEditor(
+                                db = db,
+                                appVersion = appVersionName(),
+                                device = android.os.Build.MODEL ?: "unknown",
+                            ).append(
+                                layerId = meta.layerId,
+                                expectRev = meta.rev,
+                                nameField = meta.nameField,
+                                type = type,
+                                points = points,
+                            )
+                        } finally {
+                            runCatching { db.close() }
+                        }
+                    }.getOrElse { failure ->
+                        MainDbFeatureEditor.Outcome.Rejected(
+                            EditGeometry(
+                                EditGeometryCode.IO_ERROR,
+                                "写入失败：${failure.message ?: failure.javaClass.simpleName}",
+                            )
+                        )
+                    }
+                }
+            }
+            when (outcome) {
+                is MainDbFeatureEditor.Outcome.Rejected -> {
+                    Log.w(
+                        "XC_Append",
+                        "主库追加失败 layer=${layer.name} code=${outcome.error.code} reason=${outcome.error.message}"
+                    )
+                    onResult(AppendFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
+                }
+                is MainDbFeatureEditor.Outcome.Appended -> {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        runCatching { MainDbBridge.loadMainDbLayer(appContext, layer.name) }.getOrNull()
+                    }
+                    var autoSelected = false
+                    if (refreshed != null) {
+                        val idx = refreshed.features.indexOfFirst { it.jonyid == outcome.jonyid }
+                        val rawName = if (idx >= 0) MapSpotKey.displayNameOf(refreshed, refreshed.features[idx]) else null
+                        updateMapLayers(_mapLayers.value.map { l -> if (l.id == layer.id) refreshed else l })
+                        if (idx >= 0) {
+                            applySpotSelection(
+                                layerName = refreshed.name,
+                                spotId = MapSpotKey.jonySpotId(outcome.jonyid),
+                                rawSpotId = rawName,
+                                featureIndex = idx,
+                                persist = true,
+                            )
+                            autoSelected = true
+                        }
+                    } else {
+                        Log.w("XC_Append", "主库追加后重读层失败「${layer.name}」（库已写入，重启可恢复）")
+                    }
+                    val count = refreshed?.mainDbMeta?.featureCount ?: outcome.featureCount
+                    Log.i(
+                        "XC_Append",
+                        "主库追加成功 layer=${layer.name} jonyid=${outcome.jonyid} featureCount=$count autoSelected=$autoSelected"
+                    )
+                    onResult(AppendFeatureResult.Appended(count, outcome.nameValue ?: ""))
+                }
+                is MainDbFeatureEditor.Outcome.Deleted -> {
+                    onResult(AppendFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（追加返回删除结果）"))
+                }
+            }
+        }
+    }
+
+    /**
+     * 阶段 2：主库层删除（按 JONYID，单事务；seq 不回收、照片目录保留、audit DELETE 记取证）。
+     */
+    private fun deleteFeatureFromMainDb(
+        layer: MapLayer,
+        selection: SelectedSpot,
+        onResult: (DeleteFeatureResult) -> Unit,
+    ) {
+        val meta = layer.mainDbMeta
+        val jonyid = jonyidOf(selection.spotId)
+        if (meta == null || jonyid == null) {
+            onResult(DeleteFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "主库层要素身份缺失（只读）"))
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                vectorWorkMutex.withLock {
+                    runCatching {
+                        val db = MainDbBridge.openMainDb(appContext)
+                        try {
+                            MainDbFeatureEditor(
+                                db = db,
+                                appVersion = appVersionName(),
+                                device = android.os.Build.MODEL ?: "unknown",
+                            ).delete(layerId = meta.layerId, expectRev = meta.rev, jonyid = jonyid)
+                        } finally {
+                            runCatching { db.close() }
+                        }
+                    }.getOrElse { failure ->
+                        MainDbFeatureEditor.Outcome.Rejected(
+                            EditGeometry(
+                                EditGeometryCode.IO_ERROR,
+                                "删除失败：${failure.message ?: failure.javaClass.simpleName}",
+                            )
+                        )
+                    }
+                }
+            }
+            when (outcome) {
+                is MainDbFeatureEditor.Outcome.Rejected -> {
+                    Log.w(
+                        "XC_Append",
+                        "主库删除失败 layer=${layer.name} jonyid=$jonyid code=${outcome.error.code} reason=${outcome.error.message}"
+                    )
+                    onResult(DeleteFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
+                }
+                is MainDbFeatureEditor.Outcome.Deleted -> {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        runCatching { MainDbBridge.loadMainDbLayer(appContext, layer.name) }.getOrNull()
+                    }
+                    if (refreshed != null) {
+                        updateMapLayers(_mapLayers.value.map { l -> if (l.id == layer.id) refreshed else l })
+                    } else {
+                        Log.w("XC_Append", "主库删除后重读层失败「${layer.name}」（库已写入，重启可恢复）")
+                    }
+                    val count = refreshed?.mainDbMeta?.featureCount ?: outcome.featureCount
+                    Log.i(
+                        "XC_Append",
+                        "主库删除成功 layer=${layer.name} jonyid=$jonyid fid=${outcome.deletedFid} " +
+                            "name=${outcome.deletedName} remaining=$count"
+                    )
+                    onResult(DeleteFeatureResult.Deleted(count))
+                }
+                is MainDbFeatureEditor.Outcome.Appended -> {
+                    onResult(DeleteFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（删除返回追加结果）"))
+                }
+            }
+        }
+    }
+
+    /** 身份键 `JONY<n>` → jonyid；非该形态返回 null。 */
+    private fun jonyidOf(spotId: String): Long? =
+        spotId.takeIf { it.startsWith(MapSpotKey.JONY_PREFIX) }
+            ?.removePrefix(MapSpotKey.JONY_PREFIX)
+            ?.toLongOrNull()
+
+    private fun appVersionName(): String = runCatching {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "?"
+    }.getOrDefault("?")
+
+    /**
      * 移除图层（r54）：配置记录与归档目录一起收。
      *
      * r54 前置调查结论 c：原实现（`MapScreen` 里的
@@ -3622,6 +3821,11 @@ class AppViewModel @Inject constructor(
      *   按名匹配删除存在误删风险，本批不做。
      */
     fun removeMapLayer(layer: MapLayer) {
+        // 阶段 2（P2-05）：主库层只读——删层禁用（库即真相，删层走导出/重建）
+        if (layer.type == LayerType.MAIN_DB) {
+            Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止移除图层")
+            return
+        }
         val remaining = mapLayers.value.filterNot { it.id == layer.id }
         _mapLayers.update { remaining }
         reconcileMapSelection()
@@ -3706,9 +3910,9 @@ class AppViewModel @Inject constructor(
     private fun reconcileMapSelection() {
         val selection = _selectedSpot.value ?: return
         val layer = mapLayers.value.firstOrNull { it.name == selection.packName } ?: return
-        if (layer.idField.isNullOrBlank()) return
-        val idx = com.example.xiaofucamera.core.KmlSpotIdResolver
-            .featureIndexBySpotId(layer.features, layer.idField, selection.spotId)
+        if (!com.example.xiaofucamera.core.MapSpotKey.isStableKey(layer)) return
+        val idx = com.example.xiaofucamera.core.MapSpotKey
+            .featureIndexBySpotId(layer, selection.spotId)
         if (idx < 0) {
             android.util.Log.w(
                 "XC_SpotTap",
@@ -3736,6 +3940,11 @@ class AppViewModel @Inject constructor(
      * 校验（唯一值/全空）已在对话框里做过，这里只做"写下去"。
      */
     fun setMapLayerIdField(layer: MapLayer, field: String) {
+        // 阶段 2（P2-05）：主库层身份是 JONYID，改 ID 字段禁用（库即真相）
+        if (layer.type == LayerType.MAIN_DB) {
+            Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止改 ID 字段")
+            return
+        }
         val updated = mapLayers.value.map {
             if (it.id == layer.id) it.copy(idField = field) else it
         }
@@ -3751,6 +3960,11 @@ class AppViewModel @Inject constructor(
      * - 命名字段记忆与「勾选」偏好按新名迁移，否则重命名后点选开关会"自己变回默认开"。
      */
     fun renameMapLayer(layer: MapLayer, newName: String) {
+        // 阶段 2（P2-05）：主库层只读，重命名禁用（层名在库 layer.name，改内存会与库分叉）
+        if (layer.type == LayerType.MAIN_DB) {
+            Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止重命名")
+            return
+        }
         val name = com.example.xiaofucamera.core.LayerRenameRules.sanitize(newName)
         val rejection = com.example.xiaofucamera.core.LayerRenameRules.validate(
             current = layer.name,

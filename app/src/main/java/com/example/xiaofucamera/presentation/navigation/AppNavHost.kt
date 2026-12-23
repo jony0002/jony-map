@@ -826,10 +826,25 @@ fun AppNavHost(
             val layerName = backStackEntry.arguments?.getString("layerName").orEmpty()
             val spotId = backStackEntry.arguments?.getString("spotId").orEmpty()
             val featureIndex = backStackEntry.arguments?.getInt("featureIndex") ?: -1
+            // 阶段 2（P2-04）：主库层照片键 = JONYID，旧 F 号目录只读合并（不迁移不双写）
+            val attrLayer = mapLayers.firstOrNull { it.name == layerName }
+            val attrAllowLegacy = attrLayer?.type ==
+                com.example.xiaofucamera.domain.model.LayerType.MAIN_DB
+            val attrRawSpotId = selectedSpot
+                ?.takeIf { it.packName == layerName && it.spotId == spotId }
+                ?.rawSpotId
+                ?: attrLayer?.let { layer ->
+                    val idx = com.example.xiaofucamera.core.MapSpotKey.featureIndexBySpotId(layer, spotId)
+                    if (idx >= 0) {
+                        com.example.xiaofucamera.core.MapSpotKey.displayNameOf(layer, layer.features[idx])
+                    } else null
+                }
             SpotAttributeScreen(
                 layerName = layerName,
                 spotId = spotId,
                 featureIndex = featureIndex,
+                rawSpotId = attrRawSpotId,
+                allowLegacyPhotoKeys = attrAllowLegacy,
                 photos = photos,
                 onBack = navController::popBackStack,
                 onLoadAttributes = appViewModel::readVectorAttributes,

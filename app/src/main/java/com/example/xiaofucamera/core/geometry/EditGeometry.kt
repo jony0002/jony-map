@@ -31,6 +31,12 @@ enum class EditGeometryCode {
     FILE_CHANGED,
     BUSY,
     IO_ERROR,
+
+    /** 阶段 2：目标要素不存在（按 JONYID 删除时未命中，可能已被删除）。 */
+    NOT_FOUND,
+
+    /** 阶段 2：主库层修订号 CAS 不匹配（并发修改，提示刷新后重试）。 */
+    CONCURRENT_MODIFIED,
 }
 
 /** 一笔编辑被拒的结构化原因（[message] 可直接展示给用户）。 */

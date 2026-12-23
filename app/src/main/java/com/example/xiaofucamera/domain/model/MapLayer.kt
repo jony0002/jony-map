@@ -52,4 +52,9 @@ data class MapLayer(
      * 启动扫描（[com.example.xiaofucamera.core.layer.LayerRegistry]）时按磁盘 sidecar 回填。
      */
     val shpMeta: ShpLayerMeta? = null,
+    /**
+     * 主库层等价元数据（阶段 2，P2-02：**不复用 shpMeta**）。仅 `LayerType.MAIN_DB` 层有值；
+     * 主库层不落 `map_layers.json`（库即真相），每次从库加载重建，默认 null 兼容旧 JSON。
+     */
+    val mainDbMeta: MainDbLayerMeta? = null,
 )

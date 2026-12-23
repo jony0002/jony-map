@@ -40,6 +40,20 @@ interface MainDbApi : Closeable {
 
     fun countFeatures(layerId: Long): Int
 
+    /**
+     * 按 JONYID 读单条要素（阶段 2 追加/删除写回与回读自检用）。
+     * 属性列与 [queryViewport] 同口径：key=field_id，全列返回（无值 null）。
+     * 未命中返回 null。
+     */
+    fun findFeatureByJonyId(layerId: Long, jonyid: Long): FeatureRow?
+
+    /**
+     * 按 JONYID 删单条要素（阶段 2；调用方保证在事务内）。
+     * @return true = 删到了 1 行；false = 该 JONYID 不存在（零变化）。
+     * 空间索引同步：真实现靠 `trg_<lid>_d` 触发器（rtree 形态）或 bbox 列（降级形态）。
+     */
+    fun deleteFeatureByJonyId(layerId: Long, jonyid: Long): Boolean
+
     /** 视口/按范围查询（rtree 或 bbox 降级；id 语义=fid；limit/offset 分页）。 */
     fun queryViewport(
         layerId: Long,

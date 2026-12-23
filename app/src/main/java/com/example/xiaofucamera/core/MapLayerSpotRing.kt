@@ -46,7 +46,7 @@ object MapLayerSpotRing {
         //    spotId 取法与点选/高亮同源（设了 ID 字段 = 字段值，否则要素名）。
         val feature = layer.features.firstOrNull {
             it.type == FeatureType.POLYGON &&
-                KmlSpotIdResolver.spotIdOf(it, layer.idField) == spotId
+                MapSpotKey.spotIdOf(layer, it) == spotId
         } ?: return null
         return feature.coordinates.takeIf { it.isRenderableRing() }
     }

@@ -279,8 +279,9 @@ fun MapScreen(
     onDeleteFeature: (
         layer: MapLayer,
         featureIndex: Int,
+        selection: SelectedSpot,
         onResult: (DeleteFeatureResult) -> Unit
-    ) -> Unit = { _, _, onResult ->
+    ) -> Unit = { _, _, _, onResult ->
         onResult(DeleteFeatureResult.Rejected("NOT_AVAILABLE", "删除不可用"))
     },
     modifier: Modifier = Modifier
@@ -327,7 +328,7 @@ fun MapScreen(
         .editDropdownLayers(layers) { layer ->
             layer.isVisible && (vectorLayerPrefs[layer.name]?.visible ?: true)
         }
-        .map { CollectLayerOption(it.id, it.name, it.shpMeta?.geometryType) }
+        .map { CollectLayerOption(it.id, it.name, com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(it)) }
     var collectUiOpen by remember { mutableStateOf(false) }
     // 采集态换层且草稿非空 → 先确认放弃（MapZone 原文案），确认后才切目标
     var pendingCollectSwitchId by remember { mutableStateOf<String?>(null) }
@@ -1360,9 +1361,12 @@ fun MapScreen(
     // 12-22 晚拍板：底栏「删除」钮 → 先确认再删（删除不可恢复，误触保护）。
     // Triple = (目标层 MapLayer, 要素下标, 要素名)
     var pendingDelete by remember {
-        mutableStateOf<Triple<MapLayer, Int, String>?>(null)
+        mutableStateOf<PendingDelete?>(null)
     }
-    pendingDelete?.let { (delLayer, delIndex, delName) ->
+    pendingDelete?.let { pending ->
+        val delLayer = pending.layer
+        val delIndex = pending.index
+        val delName = com.example.xiaofucamera.core.MapSpotKey.displaySpotId(layers, pending.selection)
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除要素") },
@@ -1374,7 +1378,7 @@ fun MapScreen(
                         android.util.Log.i(
                             "XC_Append", "ui_delete layer=${delLayer.name} index=$delIndex"
                         )
-                        onDeleteFeature(delLayer, delIndex) { result ->
+                        onDeleteFeature(delLayer, delIndex, pending.selection) { result ->
                             when (result) {
                                 is DeleteFeatureResult.Deleted -> {
                                     // 要素已从磁盘删除：清选中（底栏收起），地图随内存层重建消失
@@ -1843,12 +1847,12 @@ fun MapScreen(
         // 块3：手绘落点优先消费点击（不触发点选/清选）；点/线/面规则见 CollectAppendFlowRules
         if (collecting && drawMode) {
             val target = collectTargetLayer
-            if (target != null && target.type == LayerType.SHP) {
+            if (target != null && com.example.xiaofucamera.core.MapCollectRules.isDrawableTarget(target)) {
                 if (appendBusy) {
                     Toast.makeText(context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT).show()
                     return
                 }
-                val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                val type = com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(target) ?: FeatureType.POINT
                 // 12-22 晚拍板：点层**落点即写回**——不进草稿、不等「完成」，无成功提示
                 //（地图上已经有点了）；写入成功退出采集态并选中新点（底栏出「属性/删除」）；
                 // 线/面仍走草稿（>1 个点需要「完成」收尾）。
@@ -1866,7 +1870,10 @@ fun MapScreen(
                                 draftPoints = emptyList()
                                 collectTargetId = null
                                 collectUiOpen = false
-                                pendingAutoSelect = target.name to (result.featureCount - 1)
+                                // 主库层由 ViewModel 写后自动选中（JONY<n>）；SHP 仍走原待选中流程
+                                if (target.type == LayerType.SHP) {
+                                    pendingAutoSelect = target.name to (result.featureCount - 1)
+                                }
                                 android.util.Log.i(
                                     "XC_Append",
                                     "ui_point_append_ok layer=${target.name} feature=${result.featureCount} name=${result.nameValue}"
@@ -2139,7 +2146,8 @@ fun MapScreen(
     val draftOverlay = remember { CollectDraftOverlay(context) }
     DisposableEffect(collecting, drawMode, draftPoints, collectTargetLayer) {
         draftOverlay.points = if (collecting && drawMode) draftPoints else emptyList()
-        draftOverlay.geometryType = collectTargetLayer?.shpMeta?.geometryType ?: FeatureType.POINT
+        draftOverlay.geometryType = collectTargetLayer
+            ?.let { com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(it) } ?: FeatureType.POINT
         if (draftOverlay !in mapView.overlays) {
             mapView.overlays.add(0, draftOverlay)
         }
@@ -2332,12 +2340,13 @@ fun MapScreen(
             // 12-22 晚拍板：「删除」只对 SHP 直读层开放（KML/KMZ 不做编辑，§2.14 边界）——
             // 选中要素所属图层能解析出 SHP 直读层 + 对应 MapLayer（带 filePath）才可删。
             val deletableTarget = selectedSpot?.let { sel ->
-                if (attrLayer == null) {
-                    null
-                } else {
+                if (attrLayer != null) {
                     layers.firstOrNull {
                         it.type == LayerType.SHP && (it.name == sel.packName || it.filePath == attrLayer.store.shpPath)
                     }
+                } else {
+                    // 阶段 2（①④）：主库层也可删（按 JONYID 事务删；SHP 仍走字节写回链）
+                    attrMapLayer?.takeIf { it.type == LayerType.MAIN_DB && it.mainDbMeta != null }
                 }
             }
             // 12-22 拍板：「完成」钮与面板右上角 ✕ 统一入口——草稿非空（点数 > 0）→
@@ -2363,12 +2372,12 @@ fun MapScreen(
                             collectUiOpen = false
                         }
                         CollectAppendFlowRules.DoneAction.SUBMIT_AND_EXIT -> {
-                            if (target == null || target.type != LayerType.SHP) {
+                            if (target == null || !com.example.xiaofucamera.core.MapCollectRules.isDrawableTarget(target)) {
                                 // 无可写目标：按空草稿退出，不写文件
                                 collectTargetId = null
                                 collectUiOpen = false
                             } else {
-                                val type = target.shpMeta?.geometryType ?: FeatureType.POINT
+                                val type = com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(target) ?: FeatureType.POINT
                                 val submitting = draftPoints
                                 appendBusy = true
                                 android.util.Log.i(
@@ -2455,8 +2464,8 @@ fun MapScreen(
                                         sel.featureIndex
                                             ?.takeIf { mapLayer.features.getOrNull(it) != null }
                                             ?: mapLayer.features.indexOfFirst {
-                                                com.example.xiaofucamera.core.KmlSpotIdResolver
-                                                    .spotIdOf(it, mapLayer.idField) == sel.spotId
+                                                com.example.xiaofucamera.core.MapSpotKey
+                                                    .spotIdOf(mapLayer, it) == sel.spotId
                                             }
                                     }
                                 }
@@ -2476,11 +2485,16 @@ fun MapScreen(
                             // 下标口径与「属性」同一套：SHP 由 SelectedFeatureResolver 校验 ID 自洽。
                             val target = deletableTarget
                             val sel = selectedSpot
-                            val vectorLayer = attrLayer
-                            if (target != null && sel != null && vectorLayer != null && !vectorLayerBusy) {
-                                val idx = SelectedFeatureResolver.indexOf(sel, vectorLayer)
-                                if (idx >= 0) {
-                                    pendingDelete = Triple(target, idx, sel.spotId)
+                            if (target != null && sel != null && !vectorLayerBusy) {
+                                if (target.type == LayerType.MAIN_DB) {
+                                    // 主库层：SelectedSpot 带 JONYID（layerId 取 layer.mainDbMeta），不按 featureIndex 删
+                                    pendingDelete = PendingDelete(target, sel.featureIndex ?: -1, sel)
+                                } else {
+                                    val vectorLayer = attrLayer
+                                    if (vectorLayer != null) {
+                                        val idx = SelectedFeatureResolver.indexOf(sel, vectorLayer)
+                                        if (idx >= 0) pendingDelete = PendingDelete(target, idx, sel)
+                                    }
                                 }
                             }
                         }
@@ -2494,7 +2508,7 @@ fun MapScreen(
                 CollectPanel(
                     targetLayerName = collectTargetLayer?.name
                         ?: CollectMenuRules.LABEL_NO_TARGET,
-                    geometryType = collectTargetLayer?.shpMeta?.geometryType,
+                    geometryType = collectTargetLayer?.let { com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(it) },
                     layerOptions = collectableShpOptions,
                     tools = CollectMenuRules.menu(
                         hasUndoableDraft = CollectAppendFlowRules.hasUndoableDraft(drawMode, draftPoints),
@@ -2525,7 +2539,7 @@ fun MapScreen(
                                             mapView.invalidate()
                                             android.util.Log.i(
                                                 "XC_Append",
-                                                "ui_draw_start layer=${target.name} type=${target.shpMeta?.geometryType} draft=${draftPoints.size}"
+                                                "ui_draw_start layer=${target.name} type=${com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(target)} draft=${draftPoints.size}"
                                             )
                                             Toast.makeText(
                                                 context, CollectAppendFlowRules.HINT_START_DRAW, Toast.LENGTH_SHORT
@@ -2580,7 +2594,7 @@ fun MapScreen(
             selectedSpot?.let { sel ->
                 SpotInfoCard(
                     layerName = sel.packName,
-                    spotId = sel.spotId,
+                    spotId = com.example.xiaofucamera.core.MapSpotKey.displaySpotId(layers, sel),
                     secondary = spotBarContent.secondary,
                     showMore = spotBarContent.showMore,
                     onMoreClick = { showMoreInfo = true },
@@ -2601,7 +2615,7 @@ fun MapScreen(
                 selectedSpot?.let { sel ->
                     SpotMoreDialog(
                         layerName = sel.packName,
-                        spotId = sel.spotId,
+                        spotId = com.example.xiaofucamera.core.MapSpotKey.displaySpotId(layers, sel),
                         metrics = spotMetrics,
                         anchor = spotAnchor,
                         onDismiss = { showMoreInfo = false }
@@ -3270,6 +3284,12 @@ internal sealed class MapTapDecision {
  * @param selection 当前选中（null = 未选）。**必须传**：判断"再次点中已选要素"
  *   是批复要求的最高优先级，不传就退化成旧的"点了就选中"，再点也取消不了。
  */
+private data class PendingDelete(
+    val layer: com.example.xiaofucamera.domain.model.MapLayer,
+    val index: Int,
+    val selection: SelectedSpot,
+)
+
 internal fun decideMapTap(
     hit: TapHitResult,
     kmlCandidates: List<com.example.xiaofucamera.domain.model.SpotHitCandidate>,
@@ -3334,9 +3354,9 @@ internal fun resolveMapLayerSpotInfo(
     val idx = selection.featureIndex
         ?.takeIf { it in layer.features.indices }
         ?: layer.features.indexOfFirst { feature ->
-            // spotId 取法与点选/AR 环/高亮同源（批复二：设了 ID 字段就是字段值）
-            com.example.xiaofucamera.core.KmlSpotIdResolver
-                .spotIdOf(feature, layer.idField) == selection.spotId
+            // spotId 取法与点选/AR 环/高亮同源（主库层 JONY<n>；其余层设了 ID 字段就是字段值）
+            com.example.xiaofucamera.core.MapSpotKey
+                .spotIdOf(layer, feature) == selection.spotId
         }
     if (idx < 0) return null
     val feature = layer.features[idx]

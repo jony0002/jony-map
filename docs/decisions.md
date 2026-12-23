@@ -473,3 +473,35 @@
 - **Phase 1 正式关账**：V-1 ✓（A10/A10 兼容修复）✚ V-2 ✓（A12/M1/M5/hotfix10）✚ M1 模拟器全链 ✓ ✚ 残留清理 ✓。
 - **Phase 2 开题**（四项范围，**先纸面最小变更面+单测清单，用户确认后再落码**）：①主库层点选/选中态/定位 zoomTo；②采集选层接主库层（只列可采主库层，空层/只读置灰规则沿用）；③照片键改 JONYID（`DCIM/JonyMap/<层>/<JONYID>/`，旧 F 号目录只读映射）；④追加/删除走 SQLite 事务（替换 SHP 字节写回），复用事务/备份/integrity/指纹防并发经验；JONYID 每层独立 seq、删除不复用。纸面件 `docs/阶段2_主库点选采集照片键事务_最小变更面与单测清单.md`。
 - **约束不变**：不碰旧仓 0.8.16/RTK/ARCore；2D LOD 纸面排 Phase 2/3；AR O-15 后置；API36 CANTOPEN 挂 Phase 2 前置调研；不改包名（`com.jony.map`）；质量门 + LOCAL=REMOTE。
+
+### 2.39 2026-12-23（傍晚）**Phase 2 拍板（P2-01~10）+ 落码开工（d017）**
+
+- **拍板（用户原文口径）**：
+  - P2-01 甲：主库层 `spotId = "JONY<n>"`，NAME 仅业务显示；选中/删除/照片键/追加统一此键，消除 F 号/JONY 双身份。
+  - P2-02 新增 `MainDbLayerMeta`，不复用 `shpMeta`。
+  - P2-03 主库层可采不要求 nameField；P2-09 补回退：nameField 缺失/空显示 `JONY<n>` 或「未命名」；只读置灰仍保留混合/Z·M/非4490。
+  - P2-04 旧 F 目录不进照片标记/相册归并，仅属性页只读合并；新旧照片可分别在 JONYID 与旧 F 号目录，不迁移不双写。
+  - P2-05 主库层只读、显隐记忆、重命名/改字段/删层禁用；**显隐不得写回 `map_layers.json` 生成副本**（hotfix10 教训），存独立 prefs/工程 meta，`persistable` 过滤保持。
+  - P2-06 不自动整库备份，删除取证进 audit；事务+写后自检。
+  - P2-07 删除保留照片目录。
+  - P2-08 `photo_ref` 不启用，照片键由 `ArchivePathResolver` 用 JONYID 推导。
+  - P2-09 选中显示业务名，缺失/空回退 `JONY<n>`。
+  - P2-10 删除传 `SelectedSpot`，需带 layerId+jonyid，不靠层名反查。
+- **落码前钉死四条**：①稳定身份（`MapLayer.id` 随机 UUID 不用于采集/选中态 → 改稳定键，写后刷新采集态不丢，补单测）；②SHP 分支一行不动（按 `type==MAIN_DB` 分流走 `MainDbFeatureEditor`，SHP 回归单测保留）；③JONYID 不复用（追加 maxUsed+1 同事务 feat+seq+audit APPEND；删除不回收 seq 不减、同事务 audit DELETE 保留照片；`rev:<layerId>` CAS 防并发；写后回读自检；失败回滚）；④`map_layers.json` 污染防回归（`MainDbLayerPersistSourceTest` 扩到 Phase 2 新入口：选中/追加/删除/显隐后保存都不写 MAIN_DB 进 `map_layers.json`）。
+- **本批次**：证据目录 `D:/work/tem/JonyMap/d017/`；单测 T-P2-01~52 及回归；质量门 + LOCAL=REMOTE。
+- **挂账不变**：API36 CANTOPEN Phase 2 前置调研；2D LOD 纸面排 Phase 2/3；AR O-15 后置；不碰旧仓 0.8.16/RTK/ARCore。
+
+### 2.40 2026-12-23（晚）**Phase 2 落码（d017）：主库身份键 JONYID + 采集选层接主库层 + 照片键/旧 F 只读合并 + 追加删除 SQLite 单事务**
+
+- **落码范围（P2-01~10 逐条对账，详见 `d017/执行单_阶段2_主库点选采集照片键事务.md` §3）**：
+  - P2-01 身份键：新增 `core/MapSpotKey`（主库层恒 `JONY<jonyid>`，`MapFeature.jonyid: Long?` 为 `@Transient` 不落盘、`copy()` 保留）；点选/高亮/AR 环/属性回查/选中恢复/照片键 8 处调用点全部切 `MapSpotKey`（`MapLayerHighlightIndex`/`MapLayerSpotRing`/`SpotHitTester`/`MapScreen`/`AppViewModel`）。
+  - P2-02 新增 `domain/model/MainDbLayerMeta`（不复用 `shpMeta`；`layerKey="maindb:<layerId>"`、`revMetaKey="rev:<layerId>"`），挂 `MapLayer.mainDbMeta`（默认 null、不落盘、加载重建）。
+  - P2-03/P2-09 采集选层：`MapCollectRules.editDropdownLayers` 含可采 MAIN_DB；`isCollectable/unavailableHint/featureCountOf/geometryTypeOf/isDrawableTarget` 走 meta；不要求 nameField，混合/Z·M/非4490 仍只读置灰（`mainDbBlockReason`）；选中展示取业务名、缺失/空回退 `JONY<n>`（`displaySpotId`/`displayNameOf`）。
+  - P2-04/P2-07/P2-08 照片：`ArchivePathResolver` 零改动推导 `DCIM/JonyMap/<层>/JONY<n>/`（`photo_ref` 未启用）；新增 `core/PhotoLegacyKeyResolver`（`readDirs` 新在前旧在后只读不建目录；`listPhotos` lastModified 倒序、同名新目录优先）；属性页只读合并新旧目录（`allowLegacyPhotoKeys`/`rawSpotId`）；删除保留照片目录（不碰文件系统）。
+  - P2-05 只读与显隐：`removeMapLayer`/`setMapLayerIdField`/`renameMapLayer` 主库层早退；`LayerManagerPanel` 主库层隐藏三菜单；主库层显隐写 `main_db_prefs` 的 `main_db_hidden_layers`（**不写 map_layers.json**，`persistable` 过滤保持），加载/单层重读按隐藏集恢复 `isVisible=false`。
+  - P2-06/P2-10 写回：新增 `data/store/MainDbFeatureEditor`（append/delete 单事务：`SeqAllocator.allocate()` → insert/delete → `setMeta rev` → `insertAudit(APPEND/DELETE)` → commit → 写后回读自检；`rev:<layerId>` 写前 CAS；失败回滚；异常码 `IO_ERROR/CONCURRENT_MODIFIED/NOT_FOUND/NOT_COLLECTABLE/TYPE_MISMATCH`）；`MainDbApi`+`ProjectDb` 新增 `findFeatureByJonyId`/`deleteFeatureByJonyId`（普通 SELECT/DELETE，无 PRAGMA/无 RETURNING/无 UPSERT）；删除入参为 `SelectedSpot`（`AppViewModel.deleteFeatureFromShp(…, selection)` 头部按 `type==MAIN_DB` 分流，`jonyidOf(selection.spotId)` 解析，不靠层名/不读 featureIndex）。
+- **钉死四条落点与证据**：①稳定身份 `MapLayer.id = maindb:<layerId>` + 写后单层重读按 id 替换（T-P2-39/41）；②SHP 分支一行未动（`appendFeatureToShp`/`deleteFeatureFromShp` 头部早分流，SHP 仍 `ShpLayerAppender`/`ShpLayerDeleter`/`ShpDataRoot`，既有 SHP 测试全绿）；③JONYID 同事务分配、删除不回收 seq、CAS+回读+回滚（T-P2-04~14）；④`map_layers.json` 防回归——`MainDbLayerPersistSourceTest` 扩围（配对括号解析所有 `saveLayers` 实参必须含 `persistable`；显隐分支只调 `setLayerHidden`；选中写 `settingsRepository`；追加/删除主库路径不含 `saveLayers`/`mapLayerRepository`，+3 例）。
+- **质量门**：`compileDebugKotlin`+`compileDebugUnitTestKotlin` 过（JDK17+`--offline`）；全量单测 **249 suites / 2350 例 / 0 失败 / 0 错误 / 2 skipped**（基线 2281 → **+69**：7 新测试文件 66 例 `MainDbFeatureEditorTest 16`/`MapSpotKeyTest 11`/`MapCollectRulesMainDbTest 9`/`PhotoLegacyKeyResolverTest 8`/`MainDbBridgeIdentityTest 7`/`Phase2SourcePinTest 10`/`Phase2WriteBackRefreshTest 5` + `MainDbLayerPersistSourceTest` 2→5）；`assembleDebug`+`assembleRelease` 成功；zipalign+apksigner → `d017/JonyMap-1.1.0-phase2.apk` **16,244,276 B sha256 `336791dd9f87aacc3ce72296ca6081789df3bad6617eb145bd4946cb9bde46db`**（cert `2eec4ccb…8efb6`；`-aligned.apk` 为未签名中间产物不得外发）；aapt2 `com.jony.map`/2/1.1.0；dex 抽查 `MainDbFeatureEditor=14`/`MapSpotKey=7`/`PhotoLegacyKeyResolver=10`/`MainDbLayerMeta=10`/`main_db_hidden_layers=1`/`JONY=6`/`collectTargetId=2`（旧包名 0 命中）。
+- **T-P2-01~52 对账**：全编号有落点（执行单 §4 表）；T-P2-41~44/46 为 `AppViewModel` 私有状态机（无 Robolectric）→ 「纯函数/FakeMainDb 同语义行为断言 + 源码钉锁接线」双轨（同既有 SHP 写回源码钉口径）。
+- **差异/坑（已处理）**：`MapFeature.id` 默认随机 UUID → T-P2-18 字节比较必须固定 `id`（测试夹具改 `feat(id=…)`）；`MapLayerSpotRing.resolve` 原样返回闭合环（size=5，未改生产代码，改断言）；`ProjectDb.findFeatureByJonyId` 用 `$table` 变量（源码钉找 `FROM $table WHERE jonyid=?`）；删除后的选中清空仍在 UI 层 `MapScreen`（`Deleted` → `onClearSelectedSpot()`，SHP/主库同一路径，源码钉锁）；`apksigner --ks-pass file:` 在 Git Bash 必须写 Windows 盘符路径（`D:/...`，`/d/...` 会被拼成 `D:/d/...`）。
+- **未覆盖/挂账（不静默发通行证）**：**真机/模拟器验收趟未跑**（建议趟项 A1~A7 见执行单 §6：点选高亮 AR 环 / 采集只列可采 / 点层写回+自动选中 / 删除按 JONY+照片留存 / 重启按 JONY 恢复 / 显隐记忆且 JSON 无 MAIN_DB / 旧 F 号目录只读合并）；API36 `CANTOPEN` 仍挂 Phase 2 前置调研（未阻塞）；2D LOD 排 Phase 2/3；AR O-15 后置；旧仓 0.8.16/RTK/ARCore 未碰；包名未改。

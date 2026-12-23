@@ -265,6 +265,31 @@ class ProjectDb private constructor(
         }
     }
 
+    override fun findFeatureByJonyId(layerId: Long, jonyid: Long): FeatureRow? {
+        val table = "feat_$layerId"
+        val defs = listFieldDefs(layerId)
+        val colList = (listOf("fid", "jonyid", "geom") + defs.map { "c_${it.fieldId}" }).joinToString(",")
+        return db.rawQuery("SELECT $colList FROM $table WHERE jonyid=? LIMIT 1", arrayOf(jonyid.toString())).use { c ->
+            if (!c.moveToFirst()) return@use null
+            val attrs = HashMap<Long, String?>()
+            for (i in defs.indices) attrs[defs[i].fieldId] = typedValue(c, 3 + i) as String?
+            FeatureRow(c.getLong(0), c.getLong(1), c.getBlob(2), attrs)
+        }
+    }
+
+    override fun deleteFeatureByJonyId(layerId: Long, jonyid: Long): Boolean {
+        // 普通 DELETE（A10 SQLite 3.22 兼容：不引入 RETURNING / UPSERT 等新语法）。
+        // rtree 由 trg_<lid>_d（AFTER DELETE）同步；bbox 降级形态直接删行即可（索引列在行上）。
+        // 影响行数用 compileStatement.executeUpdateDelete()（同语句同连接，不依赖 changes() 连接一致性）。
+        val stmt = db.compileStatement("DELETE FROM feat_$layerId WHERE jonyid=?")
+        try {
+            stmt.bindLong(1, jonyid)
+            return stmt.executeUpdateDelete() > 0
+        } finally {
+            runCatching { stmt.close() }
+        }
+    }
+
     private fun tableHasBbox(table: String): Boolean =
         db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             val names = buildList { while (c.moveToNext()) add(c.getString(1)) }

@@ -17,7 +17,16 @@ data class MapFeature(
     val type: FeatureType,
     val coordinates: List<GeoCoordinate>,
     val style: FeatureStyle? = null,
-    val extendedData: Map<String, String> = emptyMap()
+    val extendedData: Map<String, String> = emptyMap(),
+    /**
+     * 主库系统唯一键（阶段 2，P2-01）。仅 `LayerType.MAIN_DB` 层从库加载时填充；
+     * 其余层恒 null。身份判定统一走 `core/MapSpotKey`（`JONY<jonyid>`）。
+     *
+     * `@Transient`：**绝不落盘**（`KML/KMZ` 的 `map_layers.json` 逐位不变，列式 v2 编码
+     * 不含该键）；`copy()` 保留（列式化 `feature.copy(extendedData=…)` 不丢身份）。
+     */
+    @Transient
+    val jonyid: Long? = null,
 ) {
     /**
      * 标注锚点的**地理坐标缓存**（r54d）。

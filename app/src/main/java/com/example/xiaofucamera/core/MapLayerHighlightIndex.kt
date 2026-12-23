@@ -32,7 +32,7 @@ object MapLayerHighlightIndex {
         //    spotId 的取法与点选/AR 环完全同源（设了 ID 字段就是字段值，否则要素名），
         //    否则"用字段值归档、用名字高亮"会各指一个要素。
         return layer.features.indexOfFirst { feature ->
-            KmlSpotIdResolver.spotIdOf(feature, layer.idField) == selection.spotId
+            MapSpotKey.spotIdOf(layer, feature) == selection.spotId
         }
     }
 }

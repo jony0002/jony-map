@@ -1,5 +1,6 @@
 package com.example.xiaofucamera.core
 
+import com.example.xiaofucamera.domain.model.FeatureType
 import com.example.xiaofucamera.domain.model.LayerType
 import com.example.xiaofucamera.domain.model.MapLayer
 
@@ -52,6 +53,31 @@ object MapCollectRules {
     const val EMPTY_LAYER_HINT = "暂无可编辑矢量图层，请先新建或导入"
     const val GO_LAYER_MANAGER = "去图层管理"
 
+    /** 主库层只读置灰文案（阶段 2，P2-03：只读置灰仍保留混合/Z·M/非4490）。 */
+    const val HINT_MAINDB_NOT_4490 = "非 EPSG:4490（只读，不转换）"
+    const val HINT_MAINDB_UNSUPPORTED_GEOM = "混合/不支持的几何类型（只读，暂不支持采集）"
+    const val HINT_MAINDB_ZM = "Z/M 几何（只读，暂不支持采集）"
+
+    /** 主库层可采的几何类型集合（存放于 `layer.geom_type`，单一 2D 几何）。 */
+    val MAIN_DB_SUPPORTED_GEOMS = setOf("POINT", "LINE", "POLYGON")
+
+    /**
+     * 主库层可采判定（阶段 2，P2-03）：返回不可采原因（null = 可采）。
+     *
+     * 口径与 SHP 同一套「只读置灰」规则，差异两点（用户拍板）：
+     * - **不要求 nameField**（身份是 JONYID，名称字段只作显示；缺失/空显示 `JONY<n>` 或「未命名」）；
+     * - 空层（featureCount=0）可采（沿用块3「空层放开手绘」口径）。
+     * 主库 schema 下层几何恒单一 4490，但混合/Z·M/非4490 三类分支保留（同一断言集）。
+     */
+    fun mainDbBlockReason(geomType: String, srid: Int): String? {
+        val g = geomType.trim().uppercase()
+        if (srid != 4490) return HINT_MAINDB_NOT_4490
+        if (g == "MIXED") return HINT_MAINDB_UNSUPPORTED_GEOM
+        if (g.endsWith("Z") || g.endsWith("ZM") || g.endsWith("M")) return HINT_MAINDB_ZM
+        if (g !in MAIN_DB_SUPPORTED_GEOMS) return HINT_MAINDB_UNSUPPORTED_GEOM
+        return null
+    }
+
     /**
      * 12-22 拍板修订（编辑下拉=地图显示的可采 SHP 层）：加载的 SHP 层眼睛全部关闭时，
      * 点编辑按钮的提示文案（用户拍板原文）。
@@ -73,6 +99,8 @@ object MapCollectRules {
     fun isCollectable(layer: MapLayer): Boolean = when (layer.type) {
         LayerType.GEOJSON -> true
         LayerType.SHP -> layer.shpMeta?.collectable ?: layer.features.isNotEmpty()
+        // 主库层（阶段 2）：读 MainDbLayerMeta.collectable；旧内存态无 meta → false（不假可用）
+        LayerType.MAIN_DB -> layer.mainDbMeta?.collectable ?: false
         else -> false
     }
 
@@ -82,18 +110,25 @@ object MapCollectRules {
      * 用户拍板：加载 5 个 SHP 全部眼睛关闭时，点编辑按钮提示「没有可以编辑的图层」。
      * [isVisibleOf] 由调用方注入：SHP 层的眼睛状态存 [com.example.xiaofucamera.data.spot.VectorLayerPrefs]
      * （按层名），不在 [MapLayer.isVisible] 上。
+     *
+     * 阶段 2 扩围（P2-01/P2-03）：**只列可采主库层**（连同 SHP 可采层）；空层/只读置灰规则沿用。
      */
     fun editDropdownLayers(
         layers: List<MapLayer>,
         isVisibleOf: (MapLayer) -> Boolean = { it.isVisible },
-    ): List<MapLayer> =
-        layers.filter { it.type == LayerType.SHP && isVisibleOf(it) && isCollectable(it) }
+    ): List<MapLayer> = layers.filter {
+        (it.type == LayerType.SHP || it.type == LayerType.MAIN_DB) && isVisibleOf(it) && isCollectable(it)
+    }
 
     /**
      * 不可选原因提示（null = 可选或无提示）。块2a-3：SHP 优先读扫描元数据 [MapLayer.shpMeta]；
      * 旧数据无 meta 时退回 2a-1 的 `features` 判定（C-13，不假可用）。
+     * 阶段 2：主库层读 [MapLayer.mainDbMeta]（blockReason）。
      */
     fun unavailableHint(layer: MapLayer): String? = when {
+        layer.type == LayerType.MAIN_DB ->
+            if (layer.mainDbMeta == null) HINT_SHP_EMPTY
+            else if (layer.mainDbMeta.collectable) null else (layer.mainDbMeta.blockReason ?: HINT_MAINDB_UNSUPPORTED_GEOM)
         layer.type != LayerType.SHP -> null
         layer.shpMeta != null ->
             if (layer.shpMeta.collectable) null else (layer.shpMeta.blockReason ?: HINT_SHP_EMPTY)
@@ -101,8 +136,30 @@ object MapCollectRules {
         else -> null
     }
 
-    /** 选层栏要素数：SHP 取 meta.featureCount，其余取内存要素数。 */
-    fun featureCountOf(layer: MapLayer): Int = layer.shpMeta?.featureCount ?: layer.features.size
+    /** 选层栏要素数：SHP 取 meta.featureCount，主库层取 mainDbMeta.featureCount，其余取内存要素数。 */
+    fun featureCountOf(layer: MapLayer): Int = when (layer.type) {
+        LayerType.MAIN_DB -> layer.mainDbMeta?.featureCount ?: layer.features.size
+        else -> layer.shpMeta?.featureCount ?: layer.features.size
+    }
+
+    /**
+     * 图层几何类型（采集面板图标/落点规则用）：SHP → shpMeta；主库层 → mainDbMeta.geomType；
+     * 其余/无 meta → null（不崩）。
+     */
+    fun geometryTypeOf(layer: MapLayer): FeatureType? = when (layer.type) {
+        LayerType.SHP -> layer.shpMeta?.geometryType
+        LayerType.MAIN_DB -> when (layer.mainDbMeta?.geomType?.trim()?.uppercase()) {
+            "POINT" -> FeatureType.POINT
+            "LINE" -> FeatureType.LINE
+            "POLYGON" -> FeatureType.POLYGON
+            else -> null
+        }
+        else -> null
+    }
+
+    /** 手绘落点/写回是否消费该图层（SHP 直读层 + 主库层；KML/GEOJSON 不接编辑）。 */
+    fun isDrawableTarget(layer: MapLayer): Boolean =
+        layer.type == LayerType.SHP || layer.type == LayerType.MAIN_DB
 
     /**
      * 采集态工具栏（块3；12-22 完成策略改版）。

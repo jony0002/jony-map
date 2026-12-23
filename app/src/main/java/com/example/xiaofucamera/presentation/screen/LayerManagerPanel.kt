@@ -441,7 +441,7 @@ fun LayerManagerPanel(
                                             title = layer.name,
                                             rows = buildList {
                                                 add("类型" to typeName(layer.type))
-                                                add("要素总数" to "${layer.features.size}")
+                                                add("要素总数" to "${com.example.xiaofucamera.core.MapCollectRules.featureCountOf(layer)}")
                                                 if (layer.type == LayerType.SHP && layer.features.isEmpty()) {
                                                     add("状态" to "空层（块3手绘开放）")
                                                 }
@@ -452,7 +452,10 @@ fun LayerManagerPanel(
                                             }
                                         )
                                     })
-                                    // 与 SHP 同一个锁定规则：已有归档照片 → 换字段/改名都会让照片对不上
+                                    // 阶段 2（P2-05）：主库层只读——ID 字段/重命名禁用（身份 JONYID、层名在库 layer.name，
+                                    // 改内存会与库分叉）；库即真相，删层/改字段走导出/重建
+                                    if (layer.type != LayerType.MAIN_DB) {
+// 与 SHP 同一个锁定规则：已有归档照片 → 换字段/改名都会让照片对不上
                                     add(LayerMenuItem(
                                         label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
                                             photoCountOf(layer.name)
@@ -489,6 +492,7 @@ fun LayerManagerPanel(
                                             )
                                         }
                                     })
+                                                                        }
                                     add(LayerMenuItem("定位") { onFlyToLegacyLayer(layer) })
                                     // 12-23 拍板：主库层导出统一走底部「导出」→ MapZone 式多选对话框，
                                     // 行菜单不再放导出项（多选/格式/文件名都在对话框里）。
@@ -497,9 +501,11 @@ fun LayerManagerPanel(
                                     add(LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) })
                                     // r54b：标注唯一入口（开关也收进弹层内，菜单不再放第二个开关）
                                     add(LayerMenuItem("标注设置") { onLayerLabelEdit(layer) })
-                                    add(LayerMenuItem("移除图层", destructive = true) {
-                                        onLayerRemove(layer)
-                                    })
+                                    if (layer.type != LayerType.MAIN_DB) {
+                                        add(LayerMenuItem("移除图层", destructive = true) {
+                                            onLayerRemove(layer)
+                                        })
+                                    }
                                 }
                             )
                         }

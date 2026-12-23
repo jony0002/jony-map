@@ -4,10 +4,12 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.util.Log
+import com.example.xiaofucamera.core.MapCollectRules
 import com.example.xiaofucamera.data.parser.dbf.DbfAttributeReader
 import com.example.xiaofucamera.data.parser.shp.ShapefileImporter
 import com.example.xiaofucamera.domain.model.FeatureType
 import com.example.xiaofucamera.domain.model.LayerType
+import com.example.xiaofucamera.domain.model.MainDbLayerMeta
 import com.example.xiaofucamera.domain.model.MapFeature
 import com.example.xiaofucamera.domain.model.MapLayer
 import java.io.File
@@ -44,6 +46,27 @@ object MainDbBridge {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putBoolean(ManageAccessGuide.FLAG_MAIN_DB_IMPORT, enabled).apply()
         Log.i(TAG, "主库导入 flag → $enabled")
+    }
+
+    // ---- 主库层显隐记忆（阶段 2，P2-05）----
+    // 主库层不落 map_layers.json（hotfix10：库即真相，persistable 过滤），显隐偏好存独立 prefs
+    // 键（main_db_prefs 的 StringSet），**绝不写回 map_layers.json 生成副本**。
+
+    private const val KEY_HIDDEN_LAYERS = "main_db_hidden_layers"
+
+    /** 当前被隐藏（眼睛关闭）的主库层名集合。 */
+    fun hiddenLayers(context: Context): Set<String> =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(KEY_HIDDEN_LAYERS, emptySet())?.toSet() ?: emptySet()
+
+    /** 设置某主库层显隐（hidden=true 表示眼睛关闭），只写 prefs，不碰 map_layers.json。 */
+    fun setLayerHidden(context: Context, layerName: String, hidden: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KEY_HIDDEN_LAYERS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val changed = if (hidden) current.add(layerName) else current.remove(layerName)
+        if (changed) {
+            prefs.edit().putStringSet(KEY_HIDDEN_LAYERS, current).apply()
+        }
     }
 
     // ---- 位置 ----
@@ -374,44 +397,113 @@ object MainDbBridge {
             return emptyList()
         }
         try {
-            val bbox = currentViewportOrGlobal(context)
+            val hidden = hiddenLayers(context)
             return db.listLayers().map { layer ->
-                val defs = db.listFieldDefs(layer.layerId)
-                val nameFieldIdx = defs.firstOrNull { it.name == layer.nameField }?.fieldId
-                val rows = db.queryViewport(
-                    layer.layerId,
-                    bbox[0], bbox[1], bbox[2], bbox[3],
-                    limit = MAX_RENDER_FEATURES,
-                )
-                val features = rows.mapNotNull { row ->
-                    val decoded = WkbCodec.decode(row.geom) ?: return@mapNotNull null
-                    val attrs = row.attrs.mapKeys { en ->
-                        defs.firstOrNull { it.fieldId == en.key }?.name ?: "c_${en.key}"
-                    }.mapValues { it.value ?: "" }
-                    val name = nameFieldIdx?.let { row.attrs[it] }?.takeIf { it.isNotBlank() }
-                        ?: "JONY${row.jonyid}"
-                    MapFeature(
-                        name = name,
-                        type = decoded.first,
-                        coordinates = decoded.second,
-                        extendedData = attrs,
-                    )
-                }
-                MapLayer(
-                    name = layer.name,
-                    type = LayerType.MAIN_DB,
-                    filePath = db.dbFile.absolutePath,
-                    features = features,
-                    idField = layer.nameField,
-                )
+                readLayer(db, layer).let { if (layer.name in hidden) it.copy(isVisible = false) else it }
             }.also { Log.i(TAG, "主库层加载：${it.size} 层（视口上限 $MAX_RENDER_FEATURES）") }
         } finally {
             db.close()
         }
     }
 
+    /**
+     * 只重读一个主库层（阶段 2 写后刷新）：**不整体重建列表**——返回同一稳定 id
+     * （`maindb:<layerId>`）的新 [MapLayer]，由调用方按 id 替换内存元素，
+     * 采集态 `collectTargetId` 与选中态不丢失（P2-05 钉死①）。
+     * flag 关 / 库不存在 / 层不存在 / 打开失败 → null。
+     */
+    fun loadMainDbLayer(context: Context, layerName: String): MapLayer? {
+        if (!flagEnabled(context)) return null
+        val dbFile = runCatching {
+            StoragePolicy.dbFile(resolveLocation(context), PROJECT_NAME_DEFAULT)
+        }.getOrNull()
+        if (dbFile == null || !dbFile.isFile) return null
+        val db = runCatching { openMainDb(context, PROJECT_NAME_DEFAULT) }.getOrElse {
+            Log.w(TAG, "主库打开失败（单层重读跳过）：${it.message}")
+            return null
+        }
+        try {
+            val layer = db.findLayerByName(layerName) ?: return null
+            val hidden = layer.name in hiddenLayers(context)
+            return readLayer(db, layer).let { if (hidden) it.copy(isVisible = false) else it }
+        } finally {
+            db.close()
+        }
+    }
+
+    /**
+     * 库层 → 内存层（加载与单层重读共用；阶段 2 抽成纯函数便于 JVM 单测 T-P2-39）。
+     *
+     * 身份（P2-01）：`MapFeature.jonyid = row.jonyid`，身份键统一 `JONY<n>`（`MapSpotKey`）；
+     * `MapFeature.name` 仍放业务名（缺失回退 `JONY<n>`，只作显示）。
+     * `MapLayer.id = maindb:<layerId>`（稳定键，不随加载变化）；`mainDbMeta` 带几何/要素数/修订号/可采结论。
+     */
+    fun buildMapLayer(
+        layer: LayerRow,
+        defs: List<FieldDefRow>,
+        rows: List<FeatureRow>,
+        featureCount: Int,
+        rev: Long,
+        hidden: Boolean = false,
+    ): MapLayer {
+        val nameFieldIdx = defs.firstOrNull { it.name == layer.nameField }?.fieldId
+        val features = rows.mapNotNull { row ->
+            val decoded = WkbCodec.decode(row.geom) ?: return@mapNotNull null
+            val attrs = row.attrs.mapKeys { en ->
+                defs.firstOrNull { it.fieldId == en.key }?.name ?: "c_${en.key}"
+            }.mapValues { it.value ?: "" }
+            val name = nameFieldIdx?.let { row.attrs[it] }?.takeIf { it.isNotBlank() }
+                ?: "JONY${row.jonyid}"
+            MapFeature(
+                name = name,
+                type = decoded.first,
+                coordinates = decoded.second,
+                extendedData = attrs,
+                jonyid = row.jonyid,
+            )
+        }
+        val blockReason = MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)
+        val meta = MainDbLayerMeta(
+            layerId = layer.layerId,
+            geomType = layer.geomType,
+            srid = layer.srid,
+            nameField = layer.nameField,
+            featureCount = featureCount,
+            collectable = blockReason == null,
+            blockReason = blockReason,
+            rev = rev,
+        )
+        return MapLayer(
+            id = MainDbLayerMeta.layerKey(layer.layerId),
+            name = layer.name,
+            type = LayerType.MAIN_DB,
+            filePath = null,
+            isVisible = !hidden,
+            features = features,
+            idField = layer.nameField,
+            mainDbMeta = meta,
+        )
+    }
+
+    private fun readLayer(db: ProjectDb, layer: LayerRow): MapLayer {
+        val defs = db.listFieldDefs(layer.layerId)
+        val bbox = currentViewportOrGlobal()
+        val rows = db.queryViewport(
+            layer.layerId,
+            bbox[0], bbox[1], bbox[2], bbox[3],
+            limit = MAX_RENDER_FEATURES,
+        )
+        return buildMapLayer(
+            layer = layer,
+            defs = defs,
+            rows = rows,
+            featureCount = db.countFeatures(layer.layerId),
+            rev = db.getMeta(MainDbLayerMeta.revMetaKey(layer.layerId))?.toLongOrNull() ?: 0L,
+        ).copy(filePath = db.dbFile.absolutePath)
+    }
+
     /** 当前视口 bbox（[minLon,minLat,maxLon,maxLat]）；阶段 1 默认全域（增量刷新挂账 V-1）。 */
-    private fun currentViewportOrGlobal(context: Context): DoubleArray =
+    private fun currentViewportOrGlobal(): DoubleArray =
         doubleArrayOf(-1e9, -1e9, 1e9, 1e9)
 
     // ---- 内部 ----

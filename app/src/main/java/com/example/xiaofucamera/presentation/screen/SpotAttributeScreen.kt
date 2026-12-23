@@ -72,6 +72,10 @@ fun SpotAttributeScreen(
     layerName: String,
     spotId: String,
     featureIndex: Int,
+    /** 业务名原始值（主库层旧 F 号目录只读映射用；非主库层/无 → null）。 */
+    rawSpotId: String? = null,
+    /** 是否启用旧键只读映射（仅主库层 true：新键 JONYID 目录 + 旧业务值目录只读合并）。 */
+    allowLegacyPhotoKeys: Boolean = false,
     photos: List<Photo>,
     onBack: () -> Unit,
     onLoadAttributes: suspend (layerName: String, featureIndex: Int) ->
@@ -93,11 +97,14 @@ fun SpotAttributeScreen(
     // 永远匹配不上 → 「浏览照片(0)」与磁盘不符的根因。
     var spotDirPhotos by remember { mutableStateOf<List<Photo>>(emptyList()) }
     var dirScanTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(layerName, spotId, dirScanTick) {
+    LaunchedEffect(layerName, spotId, rawSpotId, allowLegacyPhotoKeys, dirScanTick) {
         spotDirPhotos = withContext(Dispatchers.IO) {
             val publicRoot = Environment.getExternalStorageDirectory()
-            val dir = SpotPhotoDirectory.spotPhotoDir(publicRoot, "$layerName/$spotId")
-            SpotPhotoDirectory.listSpotPhotos(dir).map {
+            // 阶段 2（P2-04）：主库层照片键已切 JONYID；旧 F 号目录只读合并展示（不迁移不双写）；
+            // 非主库层 allowLegacyPhotoKeys=false → 行为与旧版逐位一致（只读 spotId 目录）。
+            com.example.xiaofucamera.core.PhotoLegacyKeyResolver.listPhotos(
+                publicRoot, layerName, spotId, rawSpotId, allowLegacyPhotoKeys
+            ).map {
                 Photo(
                     uri = android.net.Uri.fromFile(it.file),
                     name = it.name,

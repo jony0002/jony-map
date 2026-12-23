@@ -1,6 +1,6 @@
 package com.example.xiaofucamera.data.spot
 
-import com.example.xiaofucamera.core.KmlSpotIdResolver
+import com.example.xiaofucamera.core.MapSpotKey
 import com.example.xiaofucamera.core.SpotIdSanitizer
 import com.example.xiaofucamera.core.geo.TapDistance
 import com.example.xiaofucamera.core.geom.FeatureBbox
@@ -109,14 +109,14 @@ object SpotHitTester {
                 val raw = feature.name
                 // 图斑 ID 字段（v0.2.4 批复二）：设了字段 → 用字段值，字段空 → 回退要素名，
                 // 名字也空才不可选。判定与 SHP 同源 [KmlSpotIdResolver.spotIdOf]。
-                val spotId = KmlSpotIdResolver.spotIdOf(feature, layer.idField)
+                val spotId = MapSpotKey.spotIdOf(layer, feature)
                 if (spotId == null) {
                     // **不许静默**（用户批复三·3）：几何确实命中了，却因为定不出 ID 被丢弃，
                     // 现场只会看到"这个图斑点不中"。留痕才能反查到是哪个要素、哪个字段。
                     android.util.Log.w(
                         "XC_SpotTap",
                         "图斑层「${layer.name}」要素#$featureIndex 几何命中点击点，" +
-                            "但 ID 字段「${layer.idField}」为空且要素名也为空 → 不可选（无法定归档目录名）"
+                            "但主库层缺 jonyid / 非主库层 ID 字段「${layer.idField}」为空且要素名也为空 → 不可选（无法定档案目录名）"
                     )
                     return@forEachIndexed
                 }
@@ -128,7 +128,7 @@ object SpotHitTester {
                     SpotHitCandidate(
                         layerName = layer.name,
                         spotId = spotId,
-                        rawSpotId = KmlSpotIdResolver.rawSpotIdOf(feature, layer.idField) ?: raw,
+                        rawSpotId = MapSpotKey.rawSpotIdOf(layer, feature) ?: raw,
                         featureIndex = featureIndex,
                         label = raw.ifBlank { spotId },
                         type = feature.type,

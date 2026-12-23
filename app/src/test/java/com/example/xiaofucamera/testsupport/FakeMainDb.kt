@@ -27,6 +27,8 @@ class FakeMainDb(
     var committed = 0
     var rolledBack = 0
     var failNextInsert = false
+    var failNextDelete = false
+    var deleteCalls = 0
 
     private var nextLayerId = 1L
     private var nextAuditId = 1L
@@ -87,6 +89,22 @@ class FakeMainDb(
     }
 
     override fun countFeatures(layerId: Long): Int = features[layerId]?.size ?: 0
+
+    override fun findFeatureByJonyId(layerId: Long, jonyid: Long): FeatureRow? =
+        features[layerId]?.firstOrNull { it.jonyid == jonyid }
+
+    override fun deleteFeatureByJonyId(layerId: Long, jonyid: Long): Boolean {
+        if (failNextDelete) {
+            failNextDelete = false
+            throw IllegalStateException("模拟删除失败（T-P2-11）")
+        }
+        val list = features[layerId] ?: return false
+        val idx = list.indexOfFirst { it.jonyid == jonyid }
+        if (idx < 0) return false
+        list.removeAt(idx)
+        deleteCalls++
+        return true
+    }
 
     override fun queryViewport(
         layerId: Long,
