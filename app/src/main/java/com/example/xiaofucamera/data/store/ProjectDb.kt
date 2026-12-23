@@ -79,7 +79,10 @@ class ProjectDb private constructor(
         }
 
     override fun setMeta(key: String, value: String) {
-        db.execSQL("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", arrayOf(key, value))
+        // A10/API29（SQLite 3.22）兼容：UPSERT（ON CONFLICT DO UPDATE）需 SQLite ≥3.24，
+        // 在 Android 10 上报 near "ON" syntax error（V-1 真机实证）。meta 仅 key/value 两列，
+        // INSERT OR REPLACE 语义等价（key 为主键）。
+        db.execSQL("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", arrayOf(key, value))
     }
 
     override fun registerLayer(
@@ -274,9 +277,10 @@ class ProjectDb private constructor(
         }
 
     override fun writeSeq(layerId: Long, nextId: Long, maxUsedId: Long) {
+        // A10/API29（SQLite 3.22）兼容：同上，用 INSERT OR REPLACE 替代 UPSERT
+        // （seq 仅 layer_id/next_id/max_used_id 三列，layer_id 为主键，语义等价）。
         db.execSQL(
-            "INSERT INTO seq(layer_id,next_id,max_used_id) VALUES(?,?,?) " +
-                "ON CONFLICT(layer_id) DO UPDATE SET next_id=excluded.next_id, max_used_id=excluded.max_used_id",
+            "INSERT OR REPLACE INTO seq(layer_id,next_id,max_used_id) VALUES(?,?,?)",
             arrayOf(layerId.toString(), nextId.toString(), maxUsedId.toString()),
         )
     }
@@ -298,8 +302,40 @@ class ProjectDb private constructor(
         }
 
     override fun vacuumInto(targetPath: String): Long {
-        db.execSQL("VACUUM INTO ?", arrayOf(targetPath))
-        return File(targetPath).length() / 1024 // 近似页数（页大小未知时以 KB 报告，backup_log 口径）
+        // A10/API29（SQLite 3.22）兼容：VACUUM INTO 需 SQLite ≥3.27（V-1 真机实证
+        // near "INTO": syntax error）。≥3.27 走原路；<3.27 走文件级兜底。
+        if (sqliteVersionAtLeast(3, 27)) {
+            db.execSQL("VACUUM INTO ?", arrayOf(targetPath))
+            return File(targetPath).length() / 1024 // 近似页数（页大小未知时以 KB 报告，backup_log 口径）
+        }
+        // 兜底（A10）：WAL TRUNCATE checkpoint 把已提交数据全部并入主文件 → 整文件拷贝 →
+        // 副本切 journal_mode=DELETE（桌面端单文件直读，不依赖 -wal/-shm 侧车）→ 清侧车。
+        // 调用方持 vectorWorkMutex / 无并发写（导出与迁移均在静默窗口内执行）。
+        db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        dbFile.inputStream().use { ins ->
+            java.io.FileOutputStream(targetPath).use { outs -> ins.copyTo(outs, 64 * 1024) }
+        }
+        val copy = SQLiteDatabase.openDatabase(targetPath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            copy.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
+        } finally {
+            copy.close()
+        }
+        File("$targetPath-wal").delete()
+        File("$targetPath-shm").delete()
+        File("$targetPath-journal").delete()
+        return File(targetPath).length() / 1024
+    }
+
+    /** SQLite 版本门（A10=3.22；VACUUM INTO 需 ≥3.27）。 */
+    private fun sqliteVersionAtLeast(major: Int, minor: Int): Boolean {
+        val v = db.rawQuery("SELECT sqlite_version()", null).use { c ->
+            if (c.moveToFirst()) c.getString(0) ?: "" else ""
+        }
+        val parts = v.split(".")
+        val mj = parts.getOrNull(0)?.toIntOrNull() ?: 0
+        val mn = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return mj > major || (mj == major && mn >= minor)
     }
 
     override fun tableNames(): List<String> =

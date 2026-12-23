@@ -442,3 +442,11 @@
 - **模拟器验证全过**（Medium_Phone_API_36/A16，debug 包保 Log）：M1 触发 ✓ / M2 全程 Migrated+层恢复 ✓ / M3 伪造 `.migrating` 中断现场→RESTART_FROM_COPY 重跑→唯一正式名 ✓ / M4 Download 侧 total 0+双方并存 Download 胜出 ✓ / audit MIGRATE from/to ✓ / 失败路径 Failed(旧库保留) ✓。证据 `d012/`（logcat 摘录+`m2_migrated_db_evidence.db`+两端 ls）。
 - **新发现（挂账）**：**API36 无 MANAGE 时 Download 直路径读 .db 被拒**（SQLITE_CANTOPEN）——d010「Download 兜底零权限放行」在 A16 失效（A12 真机可用）。兜底根对 API≥3x 需换方案（候选=getExternalFilesDir 私有兜底，同 ShpDataRoot 思路）→ **Phase 2 前置调研**，本轮不改。
 - **hotfix7 `48e81ef1…cda1e`**（含 M1，证书一致，单测 2274/0/0）——下轮真机（V-2/Mate70 Pro）装此包验迁移真机段；模拟器已覆盖功能性验证，真机验的是 FUSE/厂商行为差异。
+
+### 2.35 2026-12-23（下午）**V-1 真机趟（LYA-AL00 / A10 / API 29）+ A10 SQLite 3.22 两处兼容缺陷修复（hotfix8/9）**
+
+- 设备 LYA-AL00：实机 Android 10/API 29（10.1.0.163；预期"鸿蒙4.0"未成立，按 API 判据记 V-1）；旧包 0.8.20 未动。
+- **A10 实证缺陷① UPSERT**：`ON CONFLICT DO UPDATE` 需 SQLite ≥3.24（A10=3.22）→ 导入 `near "ON"`。修 hotfix8 `88793751…5abdd`：`setMeta/writeSeq` 改 `INSERT OR REPLACE` + `ProjectDbSqlCompatSourceTest` 源码钉。
+- **A10 实证缺陷② VACUUM INTO**：需 ≥3.27 → db 导出 `near "INTO"`。修 hotfix9 `63a7c79c…f949c1`：`vacuumInto` 版本门（<3.27 checkpoint(TRUNCATE)→整文件拷贝→journal_mode=DELETE→清侧车）+ 测试钉。
+- **V-1 五步全过**：公共根建库（integrity ok/uv1/WAL/11表）/导入链+WKB XDR POLYGON/4490+field_def/seq/audit/渲染定位重启/三格式导出+附件桌面回读（db 单文件 journal=delete 无侧车）/无 EPERM 未走 Download 兜底。
+- **元教训**：API31/36 全过的 SQL 不代表老设备能跑——跨版本 SQL 基线锁 3.22 并源码钉；V-1 的价值正是抓到 A12+A16 都没暴露的语法层断裂。设备残留未授权未删（执行单 §12）。
