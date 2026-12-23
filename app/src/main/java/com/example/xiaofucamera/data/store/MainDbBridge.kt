@@ -359,6 +359,10 @@ object MainDbBridge {
      */
     fun loadMainDbLayers(context: Context, projectName: String): List<MapLayer> {
         if (!flagEnabled(context)) return emptyList()
+        // M1（执行单 §11）：迁移挂在**防呆之前**——授权切换后当前裁决位置（公共根）尚无库，
+        // 防呆分支会直接返回空导致 openMainDb 永不被调、迁移死代码（12-23 模拟器实证）。
+        // 迁移幂等：未授权/无兜底库 → null 不动现场；失败保留旧库并记 audit/日志。
+        migrateFallbackDbIfNeeded(context, projectName)
         // 防呆：库文件不存在 → 直接返回空。不走 openMainDb（它会建库+写 meta），
         // 避免"flag 开但从未导入"时每次启动凭空造一个空库。
         val dbFile = runCatching {
@@ -412,8 +416,68 @@ object MainDbBridge {
 
     // ---- 内部 ----
 
+    /**
+     * M1 接线（执行单 §11，12-23 拍板：授权切换不丢库）：无 MANAGE 期间主库落
+     * Download 兜底（`migrationPending=true`）；授 MANAGE 后经 [ManageAccessGuide.migrateIfNeeded]
+     * 三段式迁移（vacuumInto 复制 → 表清单/feat 行数/integrity_check 两端校验 →
+     * 原子晋升 + 旧库退役删除，[MigrationPlan] 状态机兜中断）搬到公共根。
+     *
+     * 触发点=[openMainDb]（启动恢复/导入/导出全经此口，一次性自动迁移）；幂等：
+     * 未授权（兜底库即运行态，不迁）或无兜底库 → null 不动现场。
+     * 语义拍板（decisions §2.33）：Download 库是未授权期的**唯一运行态**——公共根若残留
+     * 授权切换前的历史正式名库，迁移以 Download 库为准晋升覆盖（任一时刻只有一个运行态主库；
+     * audit MIGRATE 记 from/to）。失败保留旧库不静默（返回 [ManageAccessGuide.MigrationOutcome.Failed]）。
+     */
+    fun migrateFallbackDbIfNeeded(
+        context: Context,
+        projectName: String = PROJECT_NAME_DEFAULT,
+        now: () -> String = { java.time.OffsetDateTime.now().toString() },
+    ): ManageAccessGuide.MigrationOutcome? {
+        val current = resolveLocation(context)
+        if (!current.preferred) return null // 未授权：兜底库就是运行态，不迁
+        val fallbackLocation = StoragePolicy.MainDbLocation(
+            File(Environment.getExternalStorageDirectory(), StoragePolicy.FALLBACK_ROOT_SEGMENT),
+            preferred = false,
+            migrationPending = false,
+        )
+        val fallbackDbFile = StoragePolicy.dbFile(fallbackLocation, projectName) ?: return null
+        if (!fallbackDbFile.isFile) return null // 无兜底库：无事可迁
+        var outcome: ManageAccessGuide.MigrationOutcome? = null
+        try {
+            val oldDb = ProjectDb.open(fallbackDbFile)
+            outcome = try {
+                ManageAccessGuide.migrateIfNeeded(
+                    oldDb = oldDb,
+                    oldLocation = fallbackLocation,
+                    projectName = projectName,
+                    newManageGranted = true,
+                    appVersion = appVersion(context),
+                    now = now,
+                )
+            } finally {
+                oldDb.close()
+            }
+            if (outcome is ManageAccessGuide.MigrationOutcome.Migrated) {
+                // M4 侧车清理：旧库退役后同步清 wal/shm/journal——vacuumInto 打开兜底库的
+                // 副产物（12-23 模拟器实证 wal 0B+shm 32KB 残留，数据零损失但违反
+                // "Download 侧无 active 库残留"判据）。仅在迁移成功后清（失败态旧库保留含侧车）。
+                listOf("-wal", "-shm", "-journal").forEach { sfx ->
+                    val sidecar = File(fallbackDbFile.parentFile, fallbackDbFile.name + sfx)
+                    if (sidecar.isFile) sidecar.delete()
+                }
+            }
+        } catch (failure: Exception) {
+            outcome = ManageAccessGuide.MigrationOutcome.Failed("迁移编排异常（旧库保留）：${failure.message}")
+        }
+        Log.i(TAG, "授权切换迁移：outcome=$outcome")
+        return outcome
+    }
+
     /** 打开工程主库（位置按 StoragePolicy 裁决；工程名="default"=单工程延续现有 data 目录语义）。 */
     fun openMainDb(context: Context, projectName: String = "default"): ProjectDb {
+        // M1：已授权且存在 Download 兜底库 → 先迁移再打开（一次性；失败保留旧库，
+        // 打开仍按当前裁决位置走——失败态下兜底库不被读到属已知边界，audit/UI 有记录）
+        migrateFallbackDbIfNeeded(context, projectName)
         val location = resolveLocation(context)
         val dbFile = StoragePolicy.dbFile(location, projectName)
             ?: throw IllegalStateException("工程名非法")

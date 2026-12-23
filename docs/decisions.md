@@ -434,3 +434,11 @@
 | P-W | 空间索引：rtree 虚表+触发器 / bbox 降级（真机先验） | 2026-12-22 | 纸面 §4/§10-T3 |
 | P-Y | 桌面端接入：data_loader 加 .gpkg 白名单（桌面仓独立工单） | 2026-12-22 | 纸面 §1.4/§10-T5 |
 | P-Z | 存量 42 层迁移：一次性导入 / 双轨回退长期保留 | 2026-12-22 | 纸面 §8/§10-T6（荐双轨过渡） |
+
+### 2.34 2026-12-23（午后）**M1 授权切换迁移接线落码 + 模拟器验证（执行单 §11 闭环第一段）**
+
+- **M1 接线**：`MainDbBridge.migrateFallbackDbIfNeeded` 新增（已授权+Download 兜底库存在 → `migrateIfNeeded` 三段式迁移；幂等；成功后清旧库 `-wal/-shm/-journal` 侧车）。**接线点两处**：openMainDb（导入/导出）+ loadMainDbLayers 防呆分支**之前**（启动恢复）——首次只挂 openMainDb 被防呆挡死（模拟器实证：当前位置无库 → 不走 openMainDb → 迁移零调用），**教训：挂自动行为先盘点"谁会真正调到我"，防呆早退分支是隐形杀手**。
+- **修复两处**（模拟器实证驱动）：①migrateIfNeeded 复制段前 mkdirs（目标工程目录不存在=SQLITE_CANTOPEN）；②迁移成功后同步清旧库侧车（wal 0B+shm 32KB 残留违反 M4）。
+- **模拟器验证全过**（Medium_Phone_API_36/A16，debug 包保 Log）：M1 触发 ✓ / M2 全程 Migrated+层恢复 ✓ / M3 伪造 `.migrating` 中断现场→RESTART_FROM_COPY 重跑→唯一正式名 ✓ / M4 Download 侧 total 0+双方并存 Download 胜出 ✓ / audit MIGRATE from/to ✓ / 失败路径 Failed(旧库保留) ✓。证据 `d012/`（logcat 摘录+`m2_migrated_db_evidence.db`+两端 ls）。
+- **新发现（挂账）**：**API36 无 MANAGE 时 Download 直路径读 .db 被拒**（SQLITE_CANTOPEN）——d010「Download 兜底零权限放行」在 A16 失效（A12 真机可用）。兜底根对 API≥3x 需换方案（候选=getExternalFilesDir 私有兜底，同 ShpDataRoot 思路）→ **Phase 2 前置调研**，本轮不改。
+- **hotfix7 `48e81ef1…cda1e`**（含 M1，证书一致，单测 2274/0/0）——下轮真机（V-2/Mate70 Pro）装此包验迁移真机段；模拟器已覆盖功能性验证，真机验的是 FUSE/厂商行为差异。

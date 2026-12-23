@@ -79,6 +79,9 @@ object ManageAccessGuide {
         val tmp = File(newDbFile.parentFile, MigrationPlan.migratingName(newDbFile.name))
         try {
             // 段1：复制（旧库 → 临时名；中断=残留临时名，重跑覆盖，旧库未动）
+            // ⚠️ 目标工程目录可能不存在（授权切换后公共根从未建过库，12-23 模拟器实证
+            // SQLITE_CANTOPEN）——复制段前先建目录
+            tmp.parentFile?.let { d -> if (!d.isDirectory) d.mkdirs() }
             oldDb.vacuumInto(tmp.absolutePath)
             // 段2：两端校验（行数/表清单/integrity_check）
             val newDb = ProjectDb.open(tmp)
