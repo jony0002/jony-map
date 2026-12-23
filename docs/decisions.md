@@ -465,3 +465,11 @@
 - **新缺陷（V-2 真机抓到）**：主库层被写进 `map_layers.json` —— 切显隐/重命名等走 `updateMapLayers` 全量 `saveLayers`，把内存 MAIN_DB 层写成持久化副本；`merge` 对非 SHP 原样保留 → 下次启动副本+库层叠加重复（真机 4→8 行；删库后副本仍渲染）。
 - **修复 hotfix10 `d8bdff2b…df71`**：`LayerRegistry.persistable` 过滤 MAIN_DB；三处 saveLayers + loadLayers 读取均经 persistable（旧污染 JSON 启动自愈）；单测 2281/0/0（2 skipped，+LayerRegistryTest P-01/P-02 + MainDbLayerPersistSourceTest 2 钉）；`install -r` 保留污染现场验证：列表自愈 5、显隐+重启仍 5、主库层加载 2 层、integrity ok。
 - 文档：执行单 §13；注册表 d016；Phase 1 关账待用户确认残留清理。
+### 2.38 2026-12-23（傍晚）**V-2 收下 + 残留清理 + Phase 1 正式关账 + Phase 2 开题（纸面先行）**
+
+- **V-2 收下**：hotfix10「主库层不写 map_layers.json（`LayerRegistry.persistable` 过滤 MAIN_DB + 三处 save/load 自愈 + 源码钉）」修复认定正确，V-2 关账（五步全过见 §2.37）。
+- **设备残留清理（PLR-AL30，用户授权）**：清理前核对 d016 在档（9 个库副本/导出回读/截图/dump/日志共 150 件齐全）；设备 `JonyMap/data/default/default.db` md5 `34d68c8467a1657cffd134969b56bed0` == `d016/v2_final_db.db`。逐条清 `JonyMap/data/default/default.db`、`Download/{v2src,v2shift,v2local,v2big,v2fallback,v2m5}/`、`Download/JonyMap/`、`DCIM/JonyMap/v2local/JONY1/`（空，删后空父目录 `v2local` 一并清）。**清后状态（12-23 复核）**：`JonyMap/data/` 仅剩旧探针目录 `probe`/`probe_mgr`/`sqlite_probe`；`JonyMap/` 下仅 `data`；`Download/v2*`、`Download/JonyMap` 不存在；`DCIM/JonyMap/` 为空；`com.jony.map` 1.1.0（hotfix10）与 MANAGE allow 未动。
+- **APK 署名口径**：对外签名包 = `JonyMap-1.1.0-hotfix9.apk`（sha256 `63a7c79c…f949c1`）；`*-aligned.apk` 为 zipalign 后**未签名中间产物**（verify 不过），不得对外分发。hotfix10 同样以未带 `-aligned` 的签名包为准。
+- **Phase 1 正式关账**：V-1 ✓（A10/A10 兼容修复）✚ V-2 ✓（A12/M1/M5/hotfix10）✚ M1 模拟器全链 ✓ ✚ 残留清理 ✓。
+- **Phase 2 开题**（四项范围，**先纸面最小变更面+单测清单，用户确认后再落码**）：①主库层点选/选中态/定位 zoomTo；②采集选层接主库层（只列可采主库层，空层/只读置灰规则沿用）；③照片键改 JONYID（`DCIM/JonyMap/<层>/<JONYID>/`，旧 F 号目录只读映射）；④追加/删除走 SQLite 事务（替换 SHP 字节写回），复用事务/备份/integrity/指纹防并发经验；JONYID 每层独立 seq、删除不复用。纸面件 `docs/阶段2_主库点选采集照片键事务_最小变更面与单测清单.md`。
+- **约束不变**：不碰旧仓 0.8.16/RTK/ARCore；2D LOD 纸面排 Phase 2/3；AR O-15 后置；API36 CANTOPEN 挂 Phase 2 前置调研；不改包名（`com.jony.map`）；质量门 + LOCAL=REMOTE。
