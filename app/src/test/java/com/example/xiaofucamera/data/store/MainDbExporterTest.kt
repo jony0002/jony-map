@@ -80,8 +80,12 @@ class MainDbExporterTest {
         val features = (0 until 5).map { sample(it) }
         val base = File(tmp.root, "export_林地")
         val files = exporter.writeShp(features, fields, base)
-        assertEquals(3, files.size)
+        // 五件（12-23 拍板「SHP 导出文件组完整」）：shp/shx/dbf/prj/cpg
+        assertEquals(5, files.size)
         assertTrue(files[0].isFile && files[1].isFile && files[2].isFile)
+        assertEquals("GEOGCS", files[3].readText().substring(0, 6))
+        assertTrue("prj 引 CGCS2000", files[3].readText().contains("CGCS2000"))
+        assertEquals("UTF-8", files[4].readText())
         // 用现有读取链回验（读回即规格）
         FileInputStream(files[0]).use { fin ->
             val records = ShpRecordReader.records(BufferedInputStream(fin), "export")
@@ -123,5 +127,53 @@ class MainDbExporterTest {
         val all = exporter.readAll(layerId)
         assertEquals(12, all.size)
         assertArrayEquals((1L..12L).toList().toLongArray(), all.map { it.jonyid }.toLongArray())
+    }
+
+    @Test
+    fun `GPKG 收敛（12-23 拍板）：toGpkgModel 仅建模无写出器，要素表无属性列不进导出 UI`() {
+        val exporter = MainDbExporter(FakeMainDb())
+        val model = exporter.toGpkgModel("林地", listOf(sample(0)))
+        // 拍板后 GPKG 只保留建模（无文件写出器、不进导出 UI）——钉住 DDL 无属性列口径，
+        // 防止有人"顺手"把 attrs 写进 GPKG 而不补写出器（静默丢半截）。
+        val featDdl = model.ddl.first { it.contains("CREATE TABLE feat_") }
+        assertTrue("拍板口径：要素表 DDL 无属性列", !featDdl.contains("名称") && !featDdl.contains("地类"))
+        // 五件 SHP 的 .prj 与 GPKG srs definition 同源
+        assertTrue(exporter.CGCS2000_WKT.contains("CGCS2000"))
+    }
+
+    @Test
+    fun `KML 出口往返（KmlParser 回读：几何与属性与 jonyid 一致，多层平铺）`() {
+        val exporter = MainDbExporter(FakeMainDb())
+        val features = (0 until 3).map { sample(it) }
+        val kml = exporter.toKmlDocument(listOf("林地" to features, "空层" to emptyList()))
+        val back = com.example.xiaofucamera.data.parser.KmlParser
+            .parse(java.io.StringReader(kml))
+        assertEquals(3, back.size) // 空层 Folder 不产 Placemark
+        assertEquals(FeatureType.POLYGON, back[0].type)
+        assertEquals(114.0, back[0].coordinates.first().longitude, 1e-9)
+        assertEquals(30.0, back[0].coordinates.first().latitude, 1e-9)
+        assertEquals("图斑1", back[0].extendedData["名称"])
+        assertEquals("林地", back[0].extendedData["地类"])
+        assertEquals("1", back[0].extendedData["jonyid"])
+        assertEquals("林地", back[0].extendedData["图层"]) // 平铺口径：层名进属性
+        // XML 转义：属性值含特殊字符不出结构错
+        val tricky = listOf(
+            MainDbExporter.ExportFeature(
+                jonyid = 9, type = FeatureType.POINT,
+                coordinates = listOf(GeoCoordinate(30.0, 114.0)),
+                attrs = mapOf("怪" to "<a>&\"'"),
+            )
+        )
+        val k2 = exporter.toKmlDocument(listOf("T" to tricky))
+        val b2 = com.example.xiaofucamera.data.parser.KmlParser.parse(java.io.StringReader(k2))
+        assertEquals("<a>&\"'", b2[0].extendedData["怪"])
+    }
+
+    @Test
+    fun `导出文件名默认值（默认工程_yyyyMMddHHmm 口径）`() {
+        val name = com.example.xiaofucamera.data.store.MainDbBridge.suggestedExportFileName(
+            java.time.LocalDateTime.of(2026, 12, 23, 9, 53)
+        )
+        assertEquals("default_202612230953", name)
     }
 }

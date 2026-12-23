@@ -747,6 +747,10 @@ fun AppNavHost(
                 onMainDbImport = { shpFile, displayName, idField, onDone, onError ->
                     appViewModel.importShpFileToMainDb(shpFile, displayName, idField, { onDone() }, onError)
                 },
+                // 1.1.0 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名）→ AppViewModel
+                onExportMainDbLayers = { layerNames, format, fileName, onDone, onError ->
+                    appViewModel.exportMainDbLayers(layerNames, format, fileName, onDone, onError)
+                },
                 onPhotoCaptured = { appViewModel.loadPhotos() },
                 locationRepository = mapViewModel.locationRepository,
                 permissionManager = appViewModel.permissionManager,

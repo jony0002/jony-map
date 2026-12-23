@@ -169,6 +169,9 @@ fun LayerManagerPanel(
     /** 块1（R1）：底部四项——新建（只输名称）/ 导出（非空 GEOJSON）/ 添加（图层库块2a 前占位）。 */
     onNewLayer: (LayerDraft) -> Unit = {},
     onExportLayer: (MapLayer) -> Unit = {},
+    /** 主库可导出（flag 开且有主库层）——「导出」点击分流 MapZone 式导出对话框（12-23 拍板）。 */
+    mainDbExportable: Boolean = false,
+    onExportMainDbClick: () -> Unit = {},
     onAddFromLibrary: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -487,6 +490,8 @@ fun LayerManagerPanel(
                                         }
                                     })
                                     add(LayerMenuItem("定位") { onFlyToLegacyLayer(layer) })
+                                    // 12-23 拍板：主库层导出统一走底部「导出」→ MapZone 式多选对话框，
+                                    // 行菜单不再放导出项（多选/格式/文件名都在对话框里）。
                                     // r55b：符号设置（面 4 / 线 3 / 点 6）。与标注并列、互不覆盖：
                                     // 标注管"写什么字"，符号管"画成什么样"。
                                     add(LayerMenuItem("符号设置") { onLayerSymbolEdit(layer) })
@@ -603,6 +608,9 @@ fun LayerManagerPanel(
                 onImport = onVectorImportClick,
                 onAddFromLibrary = onAddFromLibrary,
                 onExport = onExportLayer,
+                // 主库可导出时「导出」点击 → MapZone 式多选导出对话框（12-23 拍板）
+                mainDbExportable = mainDbExportable,
+                onExportMainDbClick = onExportMainDbClick,
             )
         }
 

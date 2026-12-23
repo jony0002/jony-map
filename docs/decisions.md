@@ -376,6 +376,18 @@
 - **APK**：hotfix1 `b899a454…0ab7f1` → **hotfix2 `f59eef51…18f740`（当前装机）**，versionCode 2/1.1.0 未变；全量单测复跑 **2258/0**。设备遗留 `/sdcard/JonyMap/data/xiaoban4490/`（hotfix1 错误库残留，删除待示下）。
 - **元教训**：①真机华为 FUSE ≠ 模拟器 FUSE（探针结论不可平移，V-2 项必须真机）；②release 包日志被剥离 → 真机判据用"文件+UI dump+行为"，或借用 debug 探针 app 代打日志；③UI 自动化 dump 会因转场期产生空文件——失败先截图再重试，Toast 文本靠 screencap 抓。
 
+### 2.30 2026-12-23（上午）**主库导出接线 + MapZone 式导出（两轮拍板收敛）+ PRAGMA 纪律单测钉**
+
+- **拍板演进（两轮）**：①原阶段 1 三出口（GeoJSON/GPKG/SHP）→ 收敛 **SHP+KML**（"导出只用导出 shp 和 kml 就可以，不需要其他那么多格式"）+「shp 导出文件组完整」；②追加 **保留一个 db 模式**（"这个可以以后在电脑读取"）+ 导出策略改 **MapZone 式**：图层管理器底部「导出」→ 列出所有可导出主库图层**多选**（"所有"全选框）→ 格式下拉（**db/SHP/KML**，与 MapZone 的 zdb/shapeFile/KML 同构）→ 文件名默认 `default_yyyyMMddHHmm`。
+- **格式语义落定**：db=整库干净副本 `VACUUM INTO`（事务一致+无 journal 残留，电脑端 sqlite 直读，整工程选层忽略；原 V-3 pyogrio 直读挂账由它替代作废）；SHP=每层一组**五件**（shp/shx/dbf/prj=CGCS2000 WKT/cpg=UTF-8）落 `<文件名>/` 子目录；KML=多层 Placemark **平铺**合单文件（自家 KmlParser 不识别 Folder——"写的要能被自己读回"判据），层名进 ExtendedData「图层」属性。
+- **GPKG 撤出导出 UI**：toGpkgModel 保留为建模+单测钉住 DDL 无属性列口径（防"顺手写半截"）；GeoJSON toGeoJson 保留为既有能力不进导出 UI。主库导出统一走底部「导出」入口（MAIN_DB 行菜单不放导出项）；flag 关/无主库层走原 GEOJSON 导出，双轨不变。
+- **PRAGMA 纪律单测钉**（用户拍板"确认 rawQuery 的 cursor 已关并补单测钉 PRAGMA 不走 execSQL"）：人工核验 ProjectDb 全部 rawQuery 均 `.use{}` 关闭（6 处 PRAGMA + 6 处查询）后，落 `ProjectDbPragmaSourceTest` 3 例 JVM 源码扫描（execSQL-PRAGMA 禁用/rawQuery-PRAGMA 同行 .use/PRAGMA 基线≥4 不缺失）——行为真机限定测不出，钉源码形态为可机检不变量。
+- **真机趟（hotfix4 `9c521c1a…f2578b` 装机）**：导出对话框呈现 ✓；SHP 全选 → 两层五件齐 ✓；KML → 桌面 ET 解析 4 Placemark（图层/jonyid/NAME/CODE/MJ）✓；db → sqlite 直读 12 表/integrity ok/两层各 2 要素/seq 续传状态同步/audit 2 ✓；画布像素级渲染 ✓（行菜单「定位」飞层 bbox，两面图斑渲染于影像——**T7 挂账补证**）。
+- **删除授权执行**：`/sdcard/JonyMap/data/xiaoban4490/` 已删（删前 ls 确认仅测试残留一件，删后回报）。
+- **staging EPERM 修复纸面**（不落码，用户拍板）：`tem/JonyMap/d012/staging修复_纸面方案.md`——staging 迁 getExternalFilesDir/cacheDir、主库 StoragePolicy 补迁移提示、SHP 双轨私有根、C1~C8 覆盖点。
+- **APK**：hotfix3（三出口中间版）被第二轮拍板迭代顶掉，未交付；**hotfix4 为当前装机**。全量单测 **2264/0/2**（+6 例：PRAGMA 3/GPKG 收敛 1/KML 往返 1/文件名 1）。证据 `tem/JonyMap/d012/`。
+- **元教训**：①JVM 无 SQLiteDatabase——GPKG/db 真行为必须真机/桌面直读判据，别在 JVM 假实现上自证；②临时校验脚本读错偏移会"造出假缺口"（SHP 主头 shape type 在字节 32 LE 非 8）——报缺口前先复核自己的判据；③连续 5 轮编译失败（const 位置/函数名含 `/`/receiver 丢失/it 遮蔽/缺 import）——UI+数据混合改动的编译面一次跨 5 文件时，先小步编译再全量。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。

@@ -154,6 +154,103 @@ object MainDbBridge {
         return store.originalRing(index) ?: store.simplifiedRing(index)
     }
 
+    // ---- 导出 ----
+
+    /**
+     * 导出格式（12-23 拍板收敛，MapZone 式策略参考）：**db / SHP / KML**。
+     * - db：整库干净副本（VACUUM INTO——电脑端 SQLite 直读，整工程，选层忽略）；
+     * - SHP：每选中层一组五件（shp/shx/dbf/prj/cpg），落 `export/<文件名>/` 子目录；
+     * - KML：选中层 Placemark 合成单 .kml（层间 Folder 分组）。
+     */
+    object ExportFormat {
+        const val DB = "db"
+        const val SHP = "shp"
+        const val KML = "kml"
+        val ALL = listOf(DB, SHP, KML)
+    }
+
+    /** 导出文件名默认值：`默认工程_yyyyMMddHHmm`（MapZone 同款命名口径）。 */
+    fun suggestedExportFileName(now: java.time.LocalDateTime = java.time.LocalDateTime.now()): String {
+        val ts = "%04d%02d%02d%02d%02d".format(now.year, now.monthValue, now.dayOfMonth, now.hour, now.minute)
+        return "${PROJECT_NAME_DEFAULT}_$ts"
+    }
+
+    /**
+     * 主库导出（12-23，MapZone 式多选）：图层多选（null/空 = 全部层）+ 格式三选一 +
+     * 导出文件名，落 `JonyMap/export/`。同名覆盖（重复导出对比旧件是常态动作）。
+     * 导出产物不回写主库、不记 audit（只读动作；VACUUM INTO 是只读生成副本）。
+     *
+     * @throws IllegalStateException 无图层/无要素/导出目录不可建（消息可直接给现场）
+     */
+    fun exportLayers(
+        context: Context,
+        layerNames: List<String>?,
+        format: String,
+        fileName: String,
+    ): List<File> {
+        val exportDir = com.example.xiaofucamera.core.layer.LayerDirectory
+            .exportRoot(android.os.Environment.getExternalStorageDirectory())
+        if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(exportDir)) {
+            throw IllegalStateException("导出目录不可用（检查存储授权）：${exportDir.absolutePath}")
+        }
+        val safeName = safeFileName(fileName.trim().ifBlank { suggestedExportFileName() })
+        val db = openMainDb(context, PROJECT_NAME_DEFAULT)
+        try {
+            val all = db.listLayers()
+            val chosen = if (layerNames.isNullOrEmpty()) all else {
+                val set = layerNames.toSet()
+                all.filter { it.name in set }
+            }
+            if (chosen.isEmpty()) throw IllegalStateException("没有可导出的主库图层")
+            return when (format) {
+                ExportFormat.DB -> {
+                    // 整库干净副本：VACUUM INTO 事务一致 + 无 journal/wal 残留，电脑端直读
+                    val target = File(exportDir, "$safeName.db")
+                    if (target.exists()) target.delete()
+                    db.vacuumInto(target.absolutePath)
+                    listOf(target)
+                }
+                ExportFormat.SHP -> {
+                    val outDir = File(exportDir, safeName)
+                    if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(outDir)) {
+                        throw IllegalStateException("导出子目录不可建：${outDir.absolutePath}")
+                    }
+                    val exporter = MainDbExporter(db)
+                    val files = ArrayList<File>()
+                    for (layer in chosen) {
+                        val features = exporter.readAll(layer.layerId)
+                        if (features.isEmpty()) continue // 空层跳过（不静默发通行证，行为=少一组文件）
+                        files += exporter.writeShp(
+                            features, db.listFieldDefs(layer.layerId),
+                            File(outDir, safeFileName(layer.name)),
+                        )
+                    }
+                    if (files.isEmpty()) throw IllegalStateException("选中图层全部没有要素可导出")
+                    files
+                }
+                ExportFormat.KML -> {
+                    val exporter = MainDbExporter(db)
+                    val groups = chosen.map { layer ->
+                        layer.name to exporter.readAll(layer.layerId)
+                    }.filter { it.second.isNotEmpty() }
+                    if (groups.isEmpty()) throw IllegalStateException("选中图层全部没有要素可导出")
+                    listOf(
+                        File(exportDir, "$safeName.kml")
+                            .apply { writeText(exporter.toKmlDocument(groups)) },
+                    )
+                }
+                else -> throw IllegalArgumentException("未知导出格式：$format（支持 db/shp/kml）")
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** 图层名 → 安全文件名（Windows/Android 文件名非法字符 → '_'）。 */
+    private fun safeFileName(name: String): String =
+        name.map { if (it in "\\/:*?\"<>|".toSet() || it.code < 32) '_' else it }.take(80)
+            .joinToString("").ifBlank { "layer" }
+
     // ---- 加载 ----
 
     private const val MAX_RENDER_FEATURES = 5000

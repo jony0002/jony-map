@@ -7,17 +7,18 @@ import com.example.xiaofucamera.domain.model.GeoCoordinate
 import java.io.File
 
 /**
- * 主库导出器（阶段 1 范围 4）：GeoJSON / GPKG / SHP 三出口，导出动作产物不回写主库。
+ * 主库导出器：**SHP / KML 双出口**（12-23 拍板收敛，原 GeoJSON/GPKG/SHP 三出口裁撤为二），
+ * 导出动作产物不回写主库。
  *
- * - GeoJSON：RFC 7946，属性原样（业务字段名），WGS84 直出（EPSG:4490≈CGCS2000 经纬度，
- *   与 WGS84 在本应用精度口径内直通，与现有 KML/GeoJSON 链同一处理）；
- * - GPKG：OGC 标准三元表（gpkg_spatial_ref_sys/gpkg_contents/gpkg_geometry_columns）+
- *   要素表（geom BLOB = GPKG 8 字节头 + ISO WKB，EPSG:4490）；桌面端 pyogrio 直读
- *   （桌面白名单分支=桌面仓独立工单）；
- * - SHP：自组六件（shp 逐记录+ShxBuilder.rebuild+自组 DBF 头）到目标目录；
- *   属性经 field_def 映射还原业务字段名（拍板 T-D01）。
+ * - SHP：自组五件（shp+shx+dbf+prj+cpg）到目标目录；属性经 field_def 映射还原业务字段名
+ *   （拍板 T-D01；12-23 拍板「文件组完整」补 .prj/.cpg）；
+ * - KML：OGC KML 2.2，属性进 ExtendedData（自家 KmlParser 可回读），4490 经纬度直出
+ *   （与现有 KML 链同一处理）；
+ * - ~~GeoJSON~~：toGeoJson 保留为既有能力（单测在），**不进导出 UI**；
+ * - ~~GPKG~~：toGpkgModel 保留为结构建模（无文件写出器），**不进导出 UI**（12-23 拍板，
+ *   原 V-3 pyogrio 直读挂账随之作废）。
  *
- * JVM 单测 T-D08：三出口往返（字段/几何/坐标一致）。
+ * JVM 单测：SHP 五件往返 + KML parse 回读往返。
  */
 class MainDbExporter(
     private val db: MainDbApi,
@@ -91,6 +92,72 @@ class MainDbExporter(
     private fun fmt(v: Double): String =
         if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
 
+    // ---- KML（12-23 拍板：导出收敛 SHP+KML 双格式）----
+
+    /**
+     * KML 2.2 文本（EPSG:4490 经纬度直出，与 KML 链同一处理）。
+     *
+     * - 多层合成单文件（12-23 拍板 MapZone 式多选导出）：Placemark **平铺在 Document 下**
+     *   （自家 KmlParser 不识别 Folder 嵌套——回读判据要求写的能被自己读回），层名进
+     *   每个要素的 ExtendedData「图层」属性；
+     * - Placemark name = `JONY<jonyid>`（与主库加载链 nameField 兜底同口径）；
+     * - 属性进 `ExtendedData/Data[name]/value`（OGC 标准写法，JVM 往返单测以 parse 回验）；
+     * - Polygon 单外环直出（主库导入侧洞已丢弃并计数，导出同口径）。
+     */
+    fun toKmlDocument(groups: List<Pair<String, List<ExportFeature>>>): String = buildString {
+        append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        append("<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>")
+        for ((layerName, features) in groups) {
+            if (features.isEmpty()) continue
+            appendKmlPlacemarks(features, layerName)
+        }
+        append("</Document></kml>")
+    }
+
+    private fun StringBuilder.appendKmlPlacemarks(features: List<ExportFeature>, layerName: String) {
+        for (f in features) {
+            append("<Placemark><name>")
+            append(xmlEscape("JONY${f.jonyid}"))
+            append("</name>")
+            when (f.type) {
+                FeatureType.POINT -> {
+                    val c = f.coordinates.first()
+                    append("<Point><coordinates>${fmt(c.longitude)},${fmt(c.latitude)}</coordinates></Point>")
+                }
+                FeatureType.LINE -> {
+                    append("<LineString><tessellate>1</tessellate><coordinates>")
+                    append(coordsCsv(f.coordinates))
+                    append("</coordinates></LineString>")
+                }
+                FeatureType.POLYGON -> {
+                    append("<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>")
+                    append(coordsCsv(f.coordinates))
+                    append("</coordinates></LinearRing></outerBoundaryIs></Polygon>")
+                }
+            }
+            append("<ExtendedData>")
+            append("<Data name=\"图层\"><value>")
+            append(xmlEscape(layerName))
+            append("</value></Data>")
+            append("<Data name=\"jonyid\"><value>${f.jonyid}</value></Data>")
+            for ((k, v) in f.attrs) {
+                append("<Data name=\"")
+                append(xmlEscape(k))
+                append("\"><value>")
+                append(if (v == null) "" else xmlEscape(v))
+                append("</value></Data>")
+            }
+            append("</ExtendedData></Placemark>")
+        }
+    }
+
+    private fun coordsCsv(coords: List<GeoCoordinate>): String =
+        coords.joinToString(" ") { "${fmt(it.longitude)},${fmt(it.latitude)}" }
+
+    private fun xmlEscape(s: String): String = s
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;").replace("'", "&apos;")
+
     // ---- GPKG ----
 
     /**
@@ -108,14 +175,18 @@ class MainDbExporter(
         data class GpkgFeature(val jonyid: Long, val geomBlob: ByteArray, val attrs: Map<String, String?>)
     }
 
+    /**
+     * 组装 GPKG 三元表模型（仅建模；⚠️ 12-23 拍板：导出格式收敛 SHP+KML，GPKG 不进
+     * 导出 UI——本方法保留为结构建模/单测用，无文件写出器。要素表 DDL 无属性列，
+     * attrs 不落（真要 GPKG 需先补属性列与写出器，另立工单）。
+     */
     fun toGpkgModel(layerName: String, features: List<ExportFeature>): GpkgModel {
         val table = "feat_${sanitizeTable(layerName)}"
         val ddl = listOf(
             "CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER NOT NULL PRIMARY KEY, organization TEXT NOT NULL, organization_coordsys_id INTEGER, definition TEXT NOT NULL, description TEXT)",
             "CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL, identifier TEXT UNIQUE, description TEXT DEFAULT '', last_change DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER)",
             "CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL, geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL)",
-            "CREATE TABLE $table (fid INTEGER PRIMARY KEY AUTOINCREMENT, jonyid INTEGER NOT NULL, geom BLOB NOT NULL" +
-                (if (features.isEmpty()) "" else "") + ", UNIQUE(jonyid))",
+            "CREATE TABLE $table (fid INTEGER PRIMARY KEY AUTOINCREMENT, jonyid INTEGER NOT NULL, geom BLOB NOT NULL, UNIQUE(jonyid))",
         )
         val srs = listOf(
             listOf("CGCS2000 geographic 2D", 4490, "EPSG", 4490,
@@ -137,7 +208,8 @@ class MainDbExporter(
             val wkb = WkbCodec.encode(f.type, f.coordinates)!!
             GpkgModel.GpkgFeature(f.jonyid, gpkgHeader(4490) + wkb, f.attrs)
         }
-        return GpkgModel(ddl, srs, contents, geomCols, table, gpkgFeatures)    }
+        return GpkgModel(ddl, srs, contents, geomCols, table, gpkgFeatures)
+    }
 
     /** GPKG geom BLOB 头：'G''P' + version 0 + flags 0（envelope none, XDR）+ srs_id 大端 4 字节。 */
     fun gpkgHeader(srsId: Int): ByteArray {
@@ -172,8 +244,9 @@ class MainDbExporter(
     // ---- SHP ----
 
     /**
-     * 自组 SHP 六件（不含 sidecar/prj——导出交换件；.prj 补 WKT 由调用方可选）。
-     * 属性列经 field_def 还原业务名；DBF 头按 dBase III 自组（32+32N+1）。
+     * 自组 SHP 文件组（五件：shp/shx/dbf/prj/cpg——12-23 拍板「SHP 导出文件组完整」：
+     * 原 README 只出三件，.prj 缺失会让桌面/QGIS 当成无 CRS 的裸几何；.cpg 声明 UTF-8
+     * 防中文字段值乱码）。属性列经 field_def 还原业务名；DBF 头按 dBase III 自组（32+32N+1）。
      */
     fun writeShp(
         features: List<ExportFeature>,
@@ -215,8 +288,25 @@ class MainDbExporter(
         // .dbf：dBase III 自组（字段=业务名截 10 字节 ASCII 化；值全 TEXT 口径）
         val dbfFile = File(targetBase.parentFile, targetBase.name + ".dbf")
         dbfFile.writeBytes(buildDbf(features, fields))
-        return listOf(shpFile, File(targetBase.parentFile, targetBase.name + ".shx"), dbfFile)
+        // .prj：主库 srid=4490（CGCS2000 经纬度）——与 GPKG srs 定义同源同串
+        val prjFile = File(targetBase.parentFile, targetBase.name + ".prj")
+        prjFile.writeText(CGCS2000_WKT)
+        // .cpg：DBF 编码声明（值全 TEXT UTF-8 写出）
+        val cpgFile = File(targetBase.parentFile, targetBase.name + ".cpg")
+        cpgFile.writeText("UTF-8")
+        return listOf(
+            shpFile,
+            File(targetBase.parentFile, targetBase.name + ".shx"),
+            dbfFile,
+            prjFile,
+            cpgFile,
+        )
     }
+
+    /** EPSG:4490 WKT（CGCS2000 geographic 2D；与 [toGpkgModel] srs 行 definition 同串）。 */
+    val CGCS2000_WKT: String =
+        "GEOGCS[\"CGCS2000\",DATUM[\"China_2000\",SPHEROID[\"CGCS2000\",6378137,298.257222101]]," +
+            "PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433]]"
 
     private fun fillHeaderBbox(header: ByteArray, boxes: List<ShpRecordEncoder.Box>) {
         val minLon = boxes.minOf { it.minX }; val maxLon = boxes.maxOf { it.maxX }

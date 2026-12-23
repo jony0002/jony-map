@@ -163,6 +163,9 @@ fun MapScreen(
     /** 主库导入入口（SAF 暂存副本直入；暂存目录由调用方在回调里清理）。 */
     onMainDbImport: (shpFile: File, displayName: String, idField: String?, onDone: () -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _ -> },
+    /** 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名 → export/；AppViewModel.exportMainDbLayers）。 */
+    onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, onDone: (List<File>) -> Unit, onError: (String) -> Unit) -> Unit =
+        { _, _, _, _, _ -> },
     onPhotoCaptured: () -> Unit,
     /** 实时定位的唯一来源；相机页订阅的是同一个单例（引用计数订阅） */
     locationRepository: LocationRepository,
@@ -527,6 +530,8 @@ fun MapScreen(
         val stagingDir: File?,
     )
     var pendingShpDestination by remember { mutableStateOf<ShpDestinationChoice?>(null) }
+    // 12-23 拍板（MapZone 式）：底部「导出」→ 主库多选导出对话框（图层多选 + db/SHP/KML + 文件名）
+    var showMainDbExportDialog by remember { mutableStateOf(false) }
 
     fun finishShpImport(
         imported: ShpLayerImporter.Outcome.Imported,
@@ -2672,7 +2677,7 @@ fun MapScreen(
                     title = { Text("导入「${choice.displayName}」到哪里？") },
                     text = {
                         Text(
-                            "工程主库（实验）：写入统一 SQLite 主库，图层由库管理，支持导出 GeoJSON/GPKG/SHP。\n" +
+                            "工程主库（实验）：写入统一 SQLite 主库，图层由库管理，支持导出 SHP/KML。\n" +
                                 "SHP 图层：按现有方式建直读图层（行为与关闭实验开关时完全一致）。"
                         )
                     },
@@ -2715,6 +2720,38 @@ fun MapScreen(
                             choice.stagingDir?.deleteRecursively()
                         }) { Text("取消") }
                     }
+                )
+            }
+            // 12-23 拍板（MapZone 式）：主库多选导出对话框（图层多选 + db/SHP/KML + 文件名）
+            if (showMainDbExportDialog) {
+                MainDbExportDialog(
+                    layers = layers.filter {
+                        it.type == com.example.xiaofucamera.domain.model.LayerType.MAIN_DB
+                    },
+                    defaultFileName = com.example.xiaofucamera.data.store.MainDbBridge
+                        .suggestedExportFileName(),
+                    onDismiss = { showMainDbExportDialog = false },
+                    onExport = { layerNames, format, fileName ->
+                        showMainDbExportDialog = false
+                        onExportMainDbLayers(
+                            if (layerNames.isEmpty()) null else layerNames,
+                            format, fileName,
+                            { files ->
+                                Toast.makeText(
+                                    context,
+                                    "已导出 ${files.size} 个文件 → JonyMap/export/\n" +
+                                        files.joinToString("\n") { f -> f.name },
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                            { message ->
+                                android.util.Log.e("XC_MainDb", "主库导出失败：$message")
+                                Toast.makeText(
+                                    context, "导出失败：$message", Toast.LENGTH_LONG
+                                ).show()
+                            },
+                        )
+                    },
                 )
             }
             // 图层管理浮层（v0.2.3 第 2 件重构：矢量/影像两组 + 双「+」入口；12-22 起兼采集选层）
@@ -2775,6 +2812,10 @@ fun MapScreen(
                             exportLauncher.launch(suggested)
                         }
                     },
+                    // 主库可导出（flag 开且有主库层）→ 底部「导出」点击弹 MapZone 式对话框（12-23 拍板）
+                    mainDbExportable = mainDbImportFlag &&
+                        layers.any { it.type == com.example.xiaofucamera.domain.model.LayerType.MAIN_DB },
+                    onExportMainDbClick = { showMainDbExportDialog = true },
                     onAddFromLibrary = {
                         Toast.makeText(
                             context,

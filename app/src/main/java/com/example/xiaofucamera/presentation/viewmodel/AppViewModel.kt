@@ -340,6 +340,38 @@ class AppViewModel @Inject constructor(
         }
     }
 
+    /**
+     * 主库导出（12-23 拍板 MapZone 式）：图层多选 + 格式 db/SHP/KML + 文件名 → `JonyMap/export/`。
+     * 成功回调带文件清单（文件名拼给现场看）；失败消息可直接 Toast。
+     */
+    fun exportMainDbLayers(
+        layerNames: List<String>?,
+        format: String,
+        fileName: String,
+        onDone: (List<File>) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                try {
+                    val files = withContext(Dispatchers.IO) {
+                        com.example.xiaofucamera.data.store.MainDbBridge.exportLayers(
+                            appContext, layerNames, format, fileName,
+                        )
+                    }
+                    android.util.Log.i(
+                        com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                        "主库导出完成 format=$format name=$fileName：${files.joinToString { it.name }}"
+                    )
+                    onDone(files)
+                } catch (failure: Exception) {
+                    reportFailure("exportMainDbLayers", failure)
+                    onError(failure.message ?: "主库导出失败")
+                }
+            }
+        }
+    }
+
     private val _currentPhotoIndex = MutableStateFlow(-1)
     val currentPhotoIndex: StateFlow<Int> = _currentPhotoIndex.asStateFlow()
 
