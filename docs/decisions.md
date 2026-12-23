@@ -406,6 +406,12 @@
 - **元教训（编译轮次）**：改静态调用前先看目标方法是**实例方法还是 companion/object**（`stagingRoot` 是 ShpLayerImporter 实例方法，静态调用=Unresolved reference）；批量替换后**先编译主代码再写测试**，主代码错误会淹没测试错误。
 - **真机无 MANAGE 趟（hotfix6，C3/C4/C5/C8 全过，证据 `d012/`）**：C3 问询框出现（staging 私有根拷贝成功，EPERM 缺口修复实证）；C4 Toast 双行（migrationPending 提示命中）+ 主库落 `Download/JonyMap/data/default/default.db` + staging 清空；C5 新建层六件全落私有 `Android/data/<pkg>/files/layers/`，公共根零新增；C8 恢复 MANAGE 后新建层逐位回公共根。**判据方法论**：release 包 Log 剥离 → 全走文件+UI dump+截图；主库层在兜底态不恢复属预期（迁移语义即此，非缺陷）。
 
+### 2.33 2026-12-23（午后）**残留清理执行 + 迁移缺口核实（Phase 1 必闭环挂账）**
+
+- **残留清理（用户授权后逐条）**：先落证据（截图/ui dump 已在 d012=d014 目录；`default.db` 副本 `c4_default_db_evidence.db` sha256 `b675c52f…3308e`，integrity ok/uv=1/11 表）再删——私有 `layers/probe_d014/`、公共 `data/probe_c8/`、`Download/JonyMap/data/default/`、导入源 `c4probe.*` 五件。清后：私有空、公共根回旧 4 目录、Download/JonyMap/data 剩 09:02 旧探针 3 文件（未授权不动）。
+- **迁移缺口核实（修正表述：不是"没实现"而是"没接线"）**：`ManageAccessGuide.migrateIfNeeded` 三段式迁移（vacuumInto 复制→表清单/feat 行数/integrity_check 两端校验→原子晋升+旧库退役删除）+ `MigrationPlan` 中断恢复状态机**代码完整**，但 main 源码**零调用点**（grep 实证）——授权切换后 resolve 直跳新落点，Download 旧库读不到。**C8 只验了新建层回公共根，未验库迁移**；本条列 Phase 1 关账前置：接线（M1）+ 真机必验 M2 全程/M3 中断注入任一时刻只有一个运行态主库/M4 防双库/M5 反向回归（执行单 §11）。V-1 ✚ V-2 ✚ 迁移补验三者全过后 Phase 1 才关账。
+- **流程教训**：用户前提"授权切换不自动迁移"经代码核实**成立但表述需精确**——缺口在接线层不在实现层；挂账工单要把"已有什么/缺什么/验什么"三段写清，防止后续重复实现或漏验。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。
