@@ -404,6 +404,7 @@
 - **附件导出摘要**：`LayerAttachSummary(layerName, photoCount, orphanDirCount)` → Toast 逐层拼行；孤儿目录数=层下唯一值子目录存在但无图片。移动语义继续挂起（photo_ref 改写另立工单），不悄悄改。
 - **staging EPERM 修复落码**（d012 纸面放行）：①`ShpDataRoot` 三态裁决（A10 legacy / A11+ MANAGE → 公共根；A11+ 无 MANAGE → 私有 `getExternalFilesDir(null)/layers/`，⛔ 不进 Download——SHP 层目录是 app 自管数据，仅主库因"电脑直读 .db"才走 Download 兜底）；②`ShpLayerImporter.newStagingDir(root)` 参数化 + `stagingRoot(context)`（外部私有 staging → cacheDir/staging → null），staging 不再建在公共 dataRoot；③全仓 10 处 `LayerDirectory.dataRoot(` 清零（MapScreen 3 + AppViewModel 4 + 落层/扫描链路）；④主库导入成功 Toast 补 `migrationPending` 提示；⑤单测 `ShpDataRootTest` 9 例 + I-11 改新语义，全量 **2274/0/2**。
 - **元教训（编译轮次）**：改静态调用前先看目标方法是**实例方法还是 companion/object**（`stagingRoot` 是 ShpLayerImporter 实例方法，静态调用=Unresolved reference）；批量替换后**先编译主代码再写测试**，主代码错误会淹没测试错误。
+- **真机无 MANAGE 趟（hotfix6，C3/C4/C5/C8 全过，证据 `d012/`）**：C3 问询框出现（staging 私有根拷贝成功，EPERM 缺口修复实证）；C4 Toast 双行（migrationPending 提示命中）+ 主库落 `Download/JonyMap/data/default/default.db` + staging 清空；C5 新建层六件全落私有 `Android/data/<pkg>/files/layers/`，公共根零新增；C8 恢复 MANAGE 后新建层逐位回公共根。**判据方法论**：release 包 Log 剥离 → 全走文件+UI dump+截图；主库层在兜底态不恢复属预期（迁移语义即此，非缺陷）。
 
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
