@@ -164,7 +164,7 @@ fun MapScreen(
     onMainDbImport: (shpFile: File, displayName: String, idField: String?, onDone: () -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _ -> },
     /** 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名+附件 → export/；AppViewModel.exportMainDbLayers）。 */
-    onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, attachPhotos: Boolean, onDone: (List<File>) -> Unit, onError: (String) -> Unit) -> Unit =
+    onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, attachPhotos: Boolean, onDone: (com.example.xiaofucamera.data.store.MainDbBridge.ExportResult) -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _, _ -> },
     onPhotoCaptured: () -> Unit,
     /** 实时定位的唯一来源；相机页订阅的是同一个单例（引用计数订阅） */
@@ -631,7 +631,7 @@ fun MapScreen(
         displayName: String? = null,
         stagingDir: File? = null,
     ) {
-        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
         val importer = ShpLayerImporter(dataRoot)
         importScope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -659,7 +659,7 @@ fun MapScreen(
 
     fun resolveShpConflict(conflict: ShpConflict, policy: ShpLayerImporter.Policy) {
         pendingShpConflict = null
-        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
         val importer = ShpLayerImporter(dataRoot)
         importScope.launch {
             val outcome = withContext(Dispatchers.IO) {
@@ -683,9 +683,11 @@ fun MapScreen(
     suspend fun runSafCopy(displayName: String, tree: Uri) {
         shpCopying = "正在拷贝 SHP 文件…" to 0f
         val base = displayName.substringBeforeLast('.')
-        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        // d012 C1-C3：staging 迁应用私有根（A11+ 无 MANAGE 恒可写）；落层根走 ShpDataRoot
+        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
+        val importer = ShpLayerImporter(dataRoot)
         val staging = withContext(Dispatchers.IO) {
-            runCatching { ShpLayerImporter(dataRoot).newStagingDir() }.getOrNull()
+            runCatching { importer.stagingRoot(context)?.let { importer.newStagingDir(it) } }.getOrNull()
         }
         if (staging == null) {
             shpCopying = null
@@ -947,10 +949,13 @@ fun MapScreen(
         // 分诊 B①批复：zip-SHP 纯渲染是 v0.2 范围缺口，本版补齐）
         if (importExt == "zip") {
             shpCopying = "正在解压 SHP 压缩包…" to 0f
-            val zipDataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+            // d012 C1-C3：staging 迁应用私有根（A11+ 无 MANAGE 恒可写）；落层根走 ShpDataRoot
+            val zipDataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
             val zipImporter = ShpLayerImporter(zipDataRoot)
             val zipStaging = withContext(Dispatchers.IO) {
-                runCatching { zipImporter.newStagingDir() }.getOrNull()
+                runCatching {
+                    zipImporter.stagingRoot(context)?.let { zipImporter.newStagingDir(it) }
+                }.getOrNull()
             }
             if (zipStaging == null) {
                 shpCopying = null
@@ -2690,9 +2695,16 @@ fun MapScreen(
                                     choice.stagedShp, choice.displayName, choice.idField,
                                     {
                                         staging?.deleteRecursively()
+                                        // d012 C4：未授权完整存储时主库暂落 Download 兜底，提示授权后自动迁移
+                                        val migrationHint = runCatching {
+                                            com.example.xiaofucamera.data.store.MainDbBridge
+                                                .resolveLocation(context)
+                                                .takeIf { it.migrationPending }
+                                                ?.let { "\n主库暂存于 Download（未授权完整存储），授权后自动迁移" }
+                                        }.getOrNull().orEmpty()
                                         Toast.makeText(
                                             context,
-                                            "已导入工程主库「${choice.displayName}」",
+                                            "已导入工程主库「${choice.displayName}」$migrationHint",
                                             Toast.LENGTH_LONG
                                         ).show()
                                     },
@@ -2736,11 +2748,16 @@ fun MapScreen(
                         onExportMainDbLayers(
                             if (layerNames.isEmpty()) null else layerNames,
                             format, fileName, attachPhotos,
-                            { files ->
+                            { result ->
+                                // 摘要（拍板 4）：文件数 + 每层 照片数/孤儿目录数
+                                val attachLines = result.summaries.joinToString("\n") { s ->
+                                    "附件·${s.layerName}：照片 ${s.photoCount}，孤儿目录 ${s.orphanDirCount}"
+                                }
                                 Toast.makeText(
                                     context,
-                                    "已导出 ${files.size} 个文件 → JonyMap/export/\n" +
-                                        files.joinToString("\n") { f -> f.name },
+                                    "已导出 ${result.files.size} 个文件 → JonyMap/export/\n" +
+                                        result.files.joinToString("\n") { f -> f.name } +
+                                        (if (attachLines.isNotEmpty()) "\n" + attachLines else ""),
                                     Toast.LENGTH_LONG
                                 ).show()
                             },
@@ -2769,8 +2786,9 @@ fun MapScreen(
                     // + 立即加入内存注册表；不生成 GeoJSON / SQLite（2a-2 才做缓存）。
                     onNewLayer = { draft ->
                         runCatching {
+                            // d012 C5：SHP 双轨数据根走 ShpDataRoot（无 MANAGE 时落私有 layers/）
+                            val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
                             val publicRoot = android.os.Environment.getExternalStorageDirectory()
-                            val dataRoot = LayerDirectory.dataRoot(publicRoot)
                             LayerDirectory.ensureDir(LayerDirectory.exportRoot(publicRoot))
                             ShpLayerStore(dataRoot).create(draft)
                         }.onSuccess { created ->

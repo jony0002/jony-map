@@ -175,14 +175,32 @@ object MainDbBridge {
         return "${PROJECT_NAME_DEFAULT}_$ts"
     }
 
+    /** 附件摘要（拍板 4：Toast/日志按层列 层名/照片数/孤儿目录数）。 */
+    data class LayerAttachSummary(
+        val layerName: String,
+        val photoCount: Int,
+        /** 层下存在唯一值子目录但无任何图片文件的目录数（照片被手动删除后的残壳）。 */
+        val orphanDirCount: Int,
+    )
+
+    /** 导出结果：数据文件清单 + 每层附件摘要（attachPhotos=false 时 summaries 为空表）。 */
+    data class ExportResult(
+        val files: List<File>,
+        val summaries: List<LayerAttachSummary>,
+        /** 附件根目录（未勾选附件时 null）。 */
+        val attachRoot: File?,
+    )
+
     /**
-     * 主库导出（12-23，MapZone 式多选 + 分层目录结构，拍板 d013）：
+     * 主库导出（12-23，MapZone 式多选 + 分层目录结构，拍板 d013；契约=docs/主库导出契约.md）：
      *
      * ```
      * export/<格式>/<导出名>/<工程名>/{数据/…, 附件/<图层>/<唯一值>/照片.jpg}
      * ```
      *
      * - db：整库干净副本（VACUUM INTO，电脑端直读，整工程、选层忽略）→ `数据/<名>.db`；
+     *   **生成契约**：执行期间主库无写事务（vectorWorkMutex 互斥）+ 副本即时
+     *   integrity_check 必须 ok（异常直接抛，不给半截副本）；
      * - SHP：每选中层一组五件 → `数据/<图层名>.shp` 等；
      * - KML：选中层 Placemark 平铺合单文件 → `数据/<名>.kml`；
      * - attachPhotos=true（勾选「导出附件」）：按勾选图层**复制**（非移动——App 归档链不断）
@@ -190,7 +208,7 @@ object MainDbBridge {
      *
      * 导出产物不回写主库、不记 audit（只读动作；VACUUM INTO 是只读生成副本）。
      *
-     * @throws IllegalStateException 无图层/无要素/导出目录不可建（消息可直接给现场）
+     * @throws IllegalStateException 无图层/无要素/导出目录不可建/integrity 非-ok（消息可直接给现场）
      */
     fun exportLayers(
         context: Context,
@@ -198,7 +216,7 @@ object MainDbBridge {
         format: String,
         fileName: String,
         attachPhotos: Boolean = false,
-    ): List<File> {
+    ): ExportResult {
         val exportDir = com.example.xiaofucamera.core.layer.LayerDirectory
             .exportRoot(android.os.Environment.getExternalStorageDirectory())
         if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(exportDir)) {
@@ -225,6 +243,20 @@ object MainDbBridge {
                     val target = File(dataDir, "$safeName.db")
                     if (target.exists()) target.delete()
                     db.vacuumInto(target.absolutePath)
+                    // 契约（docs/主库导出契约.md §2.1）：生成后即时 integrity_check，非-ok 不交付
+                    val copy = android.database.sqlite.SQLiteDatabase.openDatabase(
+                        target.absolutePath, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+                    )
+                    try {
+                        val check = copy.rawQuery("PRAGMA integrity_check", null).use { c ->
+                            if (c.moveToFirst()) c.getString(0) ?: "error" else "error"
+                        }
+                        if (check != "ok") {
+                            throw IllegalStateException("db 副本 integrity_check 非-ok（$check），已拒绝交付")
+                        }
+                    } finally {
+                        copy.close()
+                    }
                     listOf(target)
                 }
                 ExportFormat.SHP -> {
@@ -255,11 +287,15 @@ object MainDbBridge {
                 else -> throw IllegalArgumentException("未知导出格式：$format（支持 db/shp/kml）")
             }
             // 附件（勾选时）：按勾选图层复制 DCIM/JonyMap/<图层>/ → 附件/<图层>/…
+            // 摘要（拍板 4）：每层列 照片数/孤儿目录数（唯一值子目录存在但无图片）。
+            val summaries = ArrayList<LayerAttachSummary>()
+            var attachRoot: File? = null
             if (attachPhotos) {
                 val attachDir = File(projectRoot, "附件")
                 if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(attachDir)) {
                     throw IllegalStateException("附件目录不可建：${attachDir.absolutePath}")
                 }
+                attachRoot = attachDir
                 val photoRoot = com.example.xiaofucamera.core.SpotPhotoDirectory
                     .photoRoot(android.os.Environment.getExternalStorageDirectory())
                 for (layer in chosen) {
@@ -269,12 +305,22 @@ object MainDbBridge {
                         dest.parentFile?.let { if (!it.isDirectory) it.mkdirs() }
                         src.copyTo(dest, overwrite = true)
                     }
+                    // 孤儿目录：层下子目录（唯一值）存在但目录内无任何图片
+                    val layerDir = File(photoRoot, layer.name)
+                    val orphan = if (layerDir.isDirectory) {
+                        layerDir.listFiles { f -> f.isDirectory }?.count { d ->
+                            d.listFiles { f -> f.isFile && f.extension.lowercase() in
+                                com.example.xiaofucamera.core.SpotPhotoDirectory.IMAGE_EXTENSIONS }
+                                .isNullOrEmpty()
+                        } ?: 0
+                    } else 0
+                    summaries += LayerAttachSummary(layer.name, pairs.size, orphan)
                     if (pairs.isNotEmpty()) {
-                        Log.i(TAG, "附件导出「${layer.name}」：${pairs.size} 个文件 → ${attachDir.name}/")
+                        Log.i(TAG, "附件导出「${layer.name}」：${pairs.size} 个文件，孤儿目录 $orphan → ${attachDir.name}/")
                     }
                 }
             }
-            return files
+            return ExportResult(files, summaries, attachRoot)
         } finally {
             db.close()
         }

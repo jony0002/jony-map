@@ -187,16 +187,17 @@ class AppViewModel @Inject constructor(
     private val _mapLayers = MutableStateFlow<List<MapLayer>>(emptyList())
     val mapLayers: StateFlow<List<MapLayer>> = _mapLayers.asStateFlow()
 
-    /** 块2a-1：SHP 图层文件存储（JonyMap/data；扫描/新建/改名 sidecar/移除）。 */
+    /** 块2a-1：SHP 图层文件存储（d012：dataRoot 走 ShpDataRoot 双轨，A11+ 无 MANAGE 落私有 layers/）。 */
     private val shpLayerStore: ShpLayerStore
-        get() = ShpLayerStore(LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory()))
+        get() = ShpLayerStore(com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext))
 
     /**
      * 块2a-2：图层缓存编排器（`cacheDir/layers/layers.db` 派生缓存 + 坏库回退 + 纯文件扫描兜底）。
      * 文件是真相；缓存只加速，任何失败都回退 [ShpLayerStore.scan]。
      */
     private fun layerCacheManager(): LayerCacheManager {
-        val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+        // d012：dataRoot 走 ShpDataRoot 双轨（A11+ 无 MANAGE 落私有 layers/）
+        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext)
         val cacheRoot = LayerDirectory.cacheLayersRoot(appContext.cacheDir)
         return LayerCacheManager(dataRoot, cacheRoot, ShpLayerStore(dataRoot))
     }
@@ -349,22 +350,22 @@ class AppViewModel @Inject constructor(
         format: String,
         fileName: String,
         attachPhotos: Boolean,
-        onDone: (List<File>) -> Unit,
+        onDone: (com.example.xiaofucamera.data.store.MainDbBridge.ExportResult) -> Unit,
         onError: (String) -> Unit,
     ) {
         viewModelScope.launch {
             vectorWorkMutex.withLock {
                 try {
-                    val files = withContext(Dispatchers.IO) {
+                    val result = withContext(Dispatchers.IO) {
                         com.example.xiaofucamera.data.store.MainDbBridge.exportLayers(
                             appContext, layerNames, format, fileName, attachPhotos,
                         )
                     }
                     android.util.Log.i(
                         com.example.xiaofucamera.data.store.MainDbBridge.TAG,
-                        "主库导出完成 format=$format name=$fileName：${files.joinToString { it.name }}"
+                        "主库导出完成 format=$format name=$fileName：${result.files.joinToString { it.name }}"
                     )
-                    onDone(files)
+                    onDone(result)
                 } catch (failure: Exception) {
                     reportFailure("exportMainDbLayers", failure)
                     onError(failure.message ?: "主库导出失败")
@@ -3404,7 +3405,8 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+                    // d012：dataRoot 走 ShpDataRoot 双轨（A11+ 无 MANAGE 落私有 layers/）
+                    val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext)
                     ShpLayerAppender(dataRoot).append(dirName, type, points)
                 }.getOrElse { e ->
                     ShpLayerAppender.Outcome.Rejected(
@@ -3515,7 +3517,8 @@ class AppViewModel @Inject constructor(
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    val dataRoot = LayerDirectory.dataRoot(android.os.Environment.getExternalStorageDirectory())
+                    // d012：dataRoot 走 ShpDataRoot 双轨（A11+ 无 MANAGE 落私有 layers/）
+                    val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext)
                     ShpLayerDeleter(dataRoot).delete(dirName, featureIndex)
                 }.getOrElse { e ->
                     ShpLayerDeleter.Outcome.Rejected(

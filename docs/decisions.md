@@ -396,6 +396,15 @@
 - **格式语义不变**：SHP 五件/KML 平铺合单/db VACUUM 副本——落点全部改到 `数据/`；附件开关对三格式均可用（整工程归档件）。
 - **真机趟**（hotfix5 `0d64d7f7…5077c` 当前装机）：新结构落地 ✓；造 2 张测试照片重导 → `附件/xiaoban4490/A001/*.jpg` 复制到位 ✓（源照片留 DCIM，测后清理）；单测 **2265/0/2**。方案文档 `tem/JonyMap/d013/导出目录结构与附件_纸面方案.md`；执行单 §9。
 
+### 2.32 2026-12-23（下午）**四点补 + MapZone zip 调研 + staging EPERM 修复落码**
+
+- **误推旧仓防复发（元教训）**：事故=12-23 手写 push URL 推到 `jony-field-camera.git`（旧仓 160+ 提交另一条历史），被 non-fast-forward 拦下未成灾。根因不是 remote 配置（本就仅 origin=jony-map.git）而是**命令手写 URL 绕过了 remote 名**。防复发三层：①`.git/hooks/pre-push` 拦截 jony-field-camera/TongshanForest/xiaofucamera（本地 hook，实测拦截 ✓/放行 origin ✓）；②push 一律 `git push origin main` 不写 URL；③push 前瞄一眼 remote -v。**教训：危险操作走符号名，别裸写目标。**
+- **MapZone 附件 zip 调研（用户问"附带照片导出的是 zip？更省内存？"）**：林地通 jadx 反编译实证 `ExportShapeActivity` ——附件导出=**目录复制**（FS_DOCUMENT 外链表按 main_body_guid 读 ADJUNCT_PATH，照片/视频分目录），**非 zip**；zip 仅 Excel 报表（测蓄积 excel.zip）与导入暂存（importFile.zip）。本仓目录形态与其同构；zip 打包（单文件传输）列后置选项（`docs/主库导出契约.md` §5）。
+- **db 契约冻结 v1**：`docs/主库导出契约.md` §2——生成契约（VACUUM INTO 期间无写事务、生成后 integrity_check 必须 ok 否则拒绝交付）+ 结构契约（user_version=1/9 表/feat_<layer_id>/ISO WKB 大端无 GPKG 头/EPSG:4490/c_<field_id>→field_def 映射/jonyid 唯一）+ python 最小读取示例。KML 平铺局限单列 §3（后置：Folder/分文件）。
+- **附件导出摘要**：`LayerAttachSummary(layerName, photoCount, orphanDirCount)` → Toast 逐层拼行；孤儿目录数=层下唯一值子目录存在但无图片。移动语义继续挂起（photo_ref 改写另立工单），不悄悄改。
+- **staging EPERM 修复落码**（d012 纸面放行）：①`ShpDataRoot` 三态裁决（A10 legacy / A11+ MANAGE → 公共根；A11+ 无 MANAGE → 私有 `getExternalFilesDir(null)/layers/`，⛔ 不进 Download——SHP 层目录是 app 自管数据，仅主库因"电脑直读 .db"才走 Download 兜底）；②`ShpLayerImporter.newStagingDir(root)` 参数化 + `stagingRoot(context)`（外部私有 staging → cacheDir/staging → null），staging 不再建在公共 dataRoot；③全仓 10 处 `LayerDirectory.dataRoot(` 清零（MapScreen 3 + AppViewModel 4 + 落层/扫描链路）；④主库导入成功 Toast 补 `migrationPending` 提示；⑤单测 `ShpDataRootTest` 9 例 + I-11 改新语义，全量 **2274/0/2**。
+- **元教训（编译轮次）**：改静态调用前先看目标方法是**实例方法还是 companion/object**（`stagingRoot` 是 ShpLayerImporter 实例方法，静态调用=Unresolved reference）；批量替换后**先编译主代码再写测试**，主代码错误会淹没测试错误。
+
 ## 待裁定池（Proposed · 未拍板想法，拍板后移入正文）
 
 > 纪律：临时想法只进本池（Proposed），⛔ 不直接写进已定结论；拍板 → 移入正文 Accepted 并从池中删除；否掉 → 标 Rejected 理由后删除；≥30 天无动作定期清理（治理说明 §6）。

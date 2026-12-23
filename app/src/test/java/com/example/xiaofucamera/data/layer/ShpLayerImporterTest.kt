@@ -240,12 +240,15 @@ class ShpLayerImporterTest {
     }
 
     @Test
-    fun `I-11 不再写私有vector_import_只在data下`() {
+    fun `I-11 不再写私有vector_import_暂存落传入根不在data下`() {
         val root = tmp.newFolder("data_only")
+        val stagingRoot = tmp.newFolder("staging_root")
         val imp = importer(root)
-        val staging = imp.newStagingDir()
+        // d012 C1-C3：staging 不再建在 dataRoot 下——落点由调用方给（应用私有根/缓存根）
+        val staging = imp.newStagingDir(stagingRoot)
         assertEquals(true, staging.isDirectory)
         assertTrue(staging.name.startsWith(".stage-"))
+        assertTrue(staging.absolutePath.startsWith(stagingRoot.absolutePath))
         // 暂存目录不被扫描器当成图层
         assertTrue(ShpLayerStore(root) { fixedNow }.scan().isEmpty())
         imp.cleanupStaging(staging)

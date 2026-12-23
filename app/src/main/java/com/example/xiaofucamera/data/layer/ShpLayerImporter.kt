@@ -1,5 +1,6 @@
 package com.example.xiaofucamera.data.layer
 
+import android.content.Context
 import com.example.xiaofucamera.core.layer.LayerCrsRules
 import com.example.xiaofucamera.core.layer.LayerDirectory
 import com.example.xiaofucamera.core.layer.LayerFieldRules
@@ -57,14 +58,28 @@ class ShpLayerImporter(
     }
 
     /**
-     * 新建导入暂存目录（`dataRoot/.stage-<uuid>`，隐藏名，扫描器跳过）。
-     * 调用方导入完成/取消后负责 [cleanupStaging]。
+     * 新建导入暂存目录（d012 修复 C1-C3：落点由调用方给——**应用私有根**
+     * `getExternalFilesDir/staging/`（首选）或 `cacheDir/staging/`（备选），A11+ 无
+     * MANAGE 也恒可写；⛔ 不再建在公共根 dataRoot）。隐藏名 `.stage-<uuid>`
+     * （防御性保留——私有根本无扫描器）。调用方导入完成/取消后负责 [cleanupStaging]。
      */
-    fun newStagingDir(): File {
-        LayerDirectory.ensureDir(dataRoot)
-        val dir = File(dataRoot, ".stage-${UUID.randomUUID()}")
+    fun newStagingDir(root: File): File {
+        LayerDirectory.ensureDir(root)
+        val dir = File(root, ".stage-${UUID.randomUUID()}")
         dir.mkdirs()
         return dir
+    }
+
+    /**
+     * 暂存根选择顺序（纸面 §3.1）：外部私有（SHP 五件套可能几十 MB，内部 cache 怕挤）
+     * → 建失败回退 cacheDir → 两者皆失败返回 null（调用方给现有 Toast 报错）。
+     */
+    fun stagingRoot(context: Context): File? {
+        val ext = context.getExternalFilesDir(null)?.let { File(it, "staging") }
+        if (ext != null && LayerDirectory.ensureDir(ext)) return ext
+        val cache = File(context.cacheDir, "staging")
+        if (LayerDirectory.ensureDir(cache)) return cache
+        return null
     }
 
     fun cleanupStaging(dir: File?) {

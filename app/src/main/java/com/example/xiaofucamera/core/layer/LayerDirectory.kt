@@ -23,6 +23,9 @@ object LayerDirectory {
     const val CACHE_LAYERS_FOLDER = "layers"
     const val LOGS_FOLDER = "logs"
 
+    /** 公共根数据段（`JonyMap/data`；[ShpDataRoot] 偏好态引用——契约单一来源）。 */
+    const val PUBLIC_DATA_SEGMENT = "$PROJECT_FOLDER/$DATA_FOLDER"
+
     fun projectRoot(publicRoot: File): File = File(publicRoot, PROJECT_FOLDER)
 
     fun dataRoot(publicRoot: File): File = File(projectRoot(publicRoot), DATA_FOLDER)
