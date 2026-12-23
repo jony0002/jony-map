@@ -176,4 +176,27 @@ class MainDbExporterTest {
         )
         assertEquals("default_202612230953", name)
     }
+
+    @Test
+    fun `附件收集（纯 File 逻辑：层下递归收图片，保持层或唯一值形态，非图片滤除）`() {
+        val root = tmp.newFolder("photos")
+        val layerDir = File(root, "xiaoban4490")
+        File(layerDir, "A001").also { it.mkdirs() }
+            .let { File(it, "A001_20261223_090000_000.jpg").writeBytes(byteArrayOf(1)) }
+        File(layerDir, "A002").also { it.mkdirs() }
+            .let { File(it, "A002_20261223_090500_000.png").writeBytes(byteArrayOf(2)) }
+        File(layerDir, "A002").let { File(it, "notes.txt").writeText("x") } // 非图片滤除
+        File(root, "zm4490").also { it.mkdirs() } // 空层
+        val pairs = com.example.xiaofucamera.data.store.MainDbBridge
+            .photoAttachmentPairs(root, "xiaoban4490")
+        assertEquals(2, pairs.size)
+        val rels = pairs.map { it.second }.sorted()
+        assertEquals("xiaoban4490/A001/A001_20261223_090000_000.jpg", rels[0])
+        assertEquals("xiaoban4490/A002/A002_20261223_090500_000.png", rels[1])
+        // 空层与不存在层 = 空表（不报错）
+        assertTrue(com.example.xiaofucamera.data.store.MainDbBridge
+            .photoAttachmentPairs(root, "zm4490").isEmpty())
+        assertTrue(com.example.xiaofucamera.data.store.MainDbBridge
+            .photoAttachmentPairs(root, "不存在").isEmpty())
+    }
 }

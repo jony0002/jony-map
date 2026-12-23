@@ -348,6 +348,7 @@ class AppViewModel @Inject constructor(
         layerNames: List<String>?,
         format: String,
         fileName: String,
+        attachPhotos: Boolean,
         onDone: (List<File>) -> Unit,
         onError: (String) -> Unit,
     ) {
@@ -356,7 +357,7 @@ class AppViewModel @Inject constructor(
                 try {
                     val files = withContext(Dispatchers.IO) {
                         com.example.xiaofucamera.data.store.MainDbBridge.exportLayers(
-                            appContext, layerNames, format, fileName,
+                            appContext, layerNames, format, fileName, attachPhotos,
                         )
                     }
                     android.util.Log.i(

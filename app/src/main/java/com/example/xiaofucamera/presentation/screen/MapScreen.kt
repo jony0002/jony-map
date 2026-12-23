@@ -163,9 +163,9 @@ fun MapScreen(
     /** 主库导入入口（SAF 暂存副本直入；暂存目录由调用方在回调里清理）。 */
     onMainDbImport: (shpFile: File, displayName: String, idField: String?, onDone: () -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _ -> },
-    /** 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名 → export/；AppViewModel.exportMainDbLayers）。 */
-    onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, onDone: (List<File>) -> Unit, onError: (String) -> Unit) -> Unit =
-        { _, _, _, _, _ -> },
+    /** 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名+附件 → export/；AppViewModel.exportMainDbLayers）。 */
+    onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, attachPhotos: Boolean, onDone: (List<File>) -> Unit, onError: (String) -> Unit) -> Unit =
+        { _, _, _, _, _, _ -> },
     onPhotoCaptured: () -> Unit,
     /** 实时定位的唯一来源；相机页订阅的是同一个单例（引用计数订阅） */
     locationRepository: LocationRepository,
@@ -2731,11 +2731,11 @@ fun MapScreen(
                     defaultFileName = com.example.xiaofucamera.data.store.MainDbBridge
                         .suggestedExportFileName(),
                     onDismiss = { showMainDbExportDialog = false },
-                    onExport = { layerNames, format, fileName ->
+                    onExport = { layerNames, format, fileName, attachPhotos ->
                         showMainDbExportDialog = false
                         onExportMainDbLayers(
                             if (layerNames.isEmpty()) null else layerNames,
-                            format, fileName,
+                            format, fileName, attachPhotos,
                             { files ->
                                 Toast.makeText(
                                     context,

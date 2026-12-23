@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -200,7 +201,7 @@ fun MainDbExportDialog(
     layers: List<MapLayer>,
     defaultFileName: String,
     onDismiss: () -> Unit,
-    onExport: (layerNames: List<String>, format: String, fileName: String) -> Unit,
+    onExport: (layerNames: List<String>, format: String, fileName: String, attachPhotos: Boolean) -> Unit,
 ) {
     val selected = remember { mutableStateMapOf<String, Boolean>().apply {
         layers.forEach { put(it.name, false) }
@@ -211,6 +212,9 @@ fun MainDbExportDialog(
     ) }
     var fileName by remember { mutableStateOf(defaultFileName) }
     var formatMenuOpen by remember { mutableStateOf(false) }
+    // 「导出附件」（MapZone 同款开关，拍板 d013）：勾选后按勾选图层复制 DCIM/JonyMap 照片
+    // 到 附件/<图层>/<唯一值>/——复制非移动，App 归档链不断。
+    var attachPhotos by remember { mutableStateOf(false) }
     val anySelected = selected.values.any { it }
     val formatLabel = when (format) {
         com.example.xiaofucamera.data.store.MainDbBridge.ExportFormat.DB -> "db"
@@ -317,6 +321,22 @@ fun MainDbExportDialog(
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodySmall,
                 )
+                Spacer(Modifier.height(8.dp))
+                // 导出附件开关（MapZone 同款；勾选图层有照片时复制到 附件/<图层>/<唯一值>/）
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { attachPhotos = !attachPhotos }
+                ) {
+                    Text(
+                        "导出附件（照片复制到 附件/）",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(checked = attachPhotos, onCheckedChange = { attachPhotos = it })
+                }
             }
         },
         confirmButton = {
@@ -327,6 +347,7 @@ fun MainDbExportDialog(
                         selected.filterValues { it }.keys.toList(),
                         format,
                         fileName,
+                        attachPhotos,
                     )
                 }
             ) { Text("导出") }

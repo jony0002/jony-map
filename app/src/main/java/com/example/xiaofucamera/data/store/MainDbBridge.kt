@@ -176,8 +176,18 @@ object MainDbBridge {
     }
 
     /**
-     * 主库导出（12-23，MapZone 式多选）：图层多选（null/空 = 全部层）+ 格式三选一 +
-     * 导出文件名，落 `JonyMap/export/`。同名覆盖（重复导出对比旧件是常态动作）。
+     * 主库导出（12-23，MapZone 式多选 + 分层目录结构，拍板 d013）：
+     *
+     * ```
+     * export/<格式>/<导出名>/<工程名>/{数据/…, 附件/<图层>/<唯一值>/照片.jpg}
+     * ```
+     *
+     * - db：整库干净副本（VACUUM INTO，电脑端直读，整工程、选层忽略）→ `数据/<名>.db`；
+     * - SHP：每选中层一组五件 → `数据/<图层名>.shp` 等；
+     * - KML：选中层 Placemark 平铺合单文件 → `数据/<名>.kml`；
+     * - attachPhotos=true（勾选「导出附件」）：按勾选图层**复制**（非移动——App 归档链不断）
+     *   `DCIM/JonyMap/<图层>/<唯一值>/` 照片到 `附件/`，保持层/唯一值目录形态。
+     *
      * 导出产物不回写主库、不记 audit（只读动作；VACUUM INTO 是只读生成副本）。
      *
      * @throws IllegalStateException 无图层/无要素/导出目录不可建（消息可直接给现场）
@@ -187,6 +197,7 @@ object MainDbBridge {
         layerNames: List<String>?,
         format: String,
         fileName: String,
+        attachPhotos: Boolean = false,
     ): List<File> {
         val exportDir = com.example.xiaofucamera.core.layer.LayerDirectory
             .exportRoot(android.os.Environment.getExternalStorageDirectory())
@@ -194,6 +205,12 @@ object MainDbBridge {
             throw IllegalStateException("导出目录不可用（检查存储授权）：${exportDir.absolutePath}")
         }
         val safeName = safeFileName(fileName.trim().ifBlank { suggestedExportFileName() })
+        // 分层目录：export/<格式>/<导出名>/<工程名>/
+        val projectRoot = File(File(exportDir, format), safeName).let { File(it, PROJECT_NAME_DEFAULT) }
+        val dataDir = File(projectRoot, "数据")
+        if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(dataDir)) {
+            throw IllegalStateException("导出数据目录不可建：${dataDir.absolutePath}")
+        }
         val db = openMainDb(context, PROJECT_NAME_DEFAULT)
         try {
             val all = db.listLayers()
@@ -202,31 +219,27 @@ object MainDbBridge {
                 all.filter { it.name in set }
             }
             if (chosen.isEmpty()) throw IllegalStateException("没有可导出的主库图层")
-            return when (format) {
+            val files = when (format) {
                 ExportFormat.DB -> {
                     // 整库干净副本：VACUUM INTO 事务一致 + 无 journal/wal 残留，电脑端直读
-                    val target = File(exportDir, "$safeName.db")
+                    val target = File(dataDir, "$safeName.db")
                     if (target.exists()) target.delete()
                     db.vacuumInto(target.absolutePath)
                     listOf(target)
                 }
                 ExportFormat.SHP -> {
-                    val outDir = File(exportDir, safeName)
-                    if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(outDir)) {
-                        throw IllegalStateException("导出子目录不可建：${outDir.absolutePath}")
-                    }
                     val exporter = MainDbExporter(db)
-                    val files = ArrayList<File>()
+                    val out = ArrayList<File>()
                     for (layer in chosen) {
                         val features = exporter.readAll(layer.layerId)
                         if (features.isEmpty()) continue // 空层跳过（不静默发通行证，行为=少一组文件）
-                        files += exporter.writeShp(
+                        out += exporter.writeShp(
                             features, db.listFieldDefs(layer.layerId),
-                            File(outDir, safeFileName(layer.name)),
+                            File(dataDir, safeFileName(layer.name)),
                         )
                     }
-                    if (files.isEmpty()) throw IllegalStateException("选中图层全部没有要素可导出")
-                    files
+                    if (out.isEmpty()) throw IllegalStateException("选中图层全部没有要素可导出")
+                    out
                 }
                 ExportFormat.KML -> {
                     val exporter = MainDbExporter(db)
@@ -235,15 +248,54 @@ object MainDbBridge {
                     }.filter { it.second.isNotEmpty() }
                     if (groups.isEmpty()) throw IllegalStateException("选中图层全部没有要素可导出")
                     listOf(
-                        File(exportDir, "$safeName.kml")
+                        File(dataDir, "$safeName.kml")
                             .apply { writeText(exporter.toKmlDocument(groups)) },
                     )
                 }
                 else -> throw IllegalArgumentException("未知导出格式：$format（支持 db/shp/kml）")
             }
+            // 附件（勾选时）：按勾选图层复制 DCIM/JonyMap/<图层>/ → 附件/<图层>/…
+            if (attachPhotos) {
+                val attachDir = File(projectRoot, "附件")
+                if (!com.example.xiaofucamera.core.layer.LayerDirectory.ensureDir(attachDir)) {
+                    throw IllegalStateException("附件目录不可建：${attachDir.absolutePath}")
+                }
+                val photoRoot = com.example.xiaofucamera.core.SpotPhotoDirectory
+                    .photoRoot(android.os.Environment.getExternalStorageDirectory())
+                for (layer in chosen) {
+                    val pairs = photoAttachmentPairs(photoRoot, layer.name)
+                    for ((src, destRel) in pairs) {
+                        val dest = File(attachDir, destRel)
+                        dest.parentFile?.let { if (!it.isDirectory) it.mkdirs() }
+                        src.copyTo(dest, overwrite = true)
+                    }
+                    if (pairs.isNotEmpty()) {
+                        Log.i(TAG, "附件导出「${layer.name}」：${pairs.size} 个文件 → ${attachDir.name}/")
+                    }
+                }
+            }
+            return files
         } finally {
             db.close()
         }
+    }
+
+    /**
+     * 附件收集（纯 File 逻辑，JVM 可测）：`<photoRoot>/<图层名>/` 递归收图片
+     * （jpg/jpeg/png），返回 (源文件, 相对 `附件/` 的目标路径)——保持
+     * `<图层名>/<唯一值>/<文件名>` 归档形态。层目录不存在 = 空表（无照片，不报错）。
+     */
+    fun photoAttachmentPairs(photoRoot: File, layerName: String): List<Pair<File, String>> {
+        val layerDir = File(photoRoot, layerName)
+        if (!layerDir.isDirectory) return emptyList()
+        val exts = com.example.xiaofucamera.core.SpotPhotoDirectory.IMAGE_EXTENSIONS
+        val out = ArrayList<Pair<File, String>>()
+        layerDir.walkTopDown().filter { it.isFile && it.extension.lowercase() in exts }
+            .forEach { f ->
+                val rel = f.relativeToOrNull(layerDir)?.invariantSeparatorsPath
+                if (rel != null) out += f to "$layerName/$rel"
+            }
+        return out
     }
 
     /** 图层名 → 安全文件名（Windows/Android 文件名非法字符 → '_'）。 */
