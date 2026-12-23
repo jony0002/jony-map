@@ -450,3 +450,10 @@
 - **A10 实证缺陷② VACUUM INTO**：需 ≥3.27 → db 导出 `near "INTO"`。修 hotfix9 `63a7c79c…f949c1`：`vacuumInto` 版本门（<3.27 checkpoint(TRUNCATE)→整文件拷贝→journal_mode=DELETE→清侧车）+ 测试钉。
 - **V-1 五步全过**：公共根建库（integrity ok/uv1/WAL/11表）/导入链+WKB XDR POLYGON/4490+field_def/seq/audit/渲染定位重启/三格式导出+附件桌面回读（db 单文件 journal=delete 无侧车）/无 EPERM 未走 Download 兜底。
 - **元教训**：API31/36 全过的 SQL 不代表老设备能跑——跨版本 SQL 基线锁 3.22 并源码钉；V-1 的价值正是抓到 A12+A16 都没暴露的语法层断裂。设备残留未授权未删（执行单 §12）。
+
+### 2.36 2026-12-23（15:08）**V-1 设备残留清理 + d015 附件补存**
+
+- 清理前确认 d015 在档：库副本 `v1_default_db.db`、导出回读 `export_db_readback.db`、`readback/v1out/`（SHP 五件+KML）、截图 `v1_dialog.png`/`v1_locate.png`、`v1_ui01..55.xml`、日志（fail/success/session）。**补存**：附件两照片（`小班甲/p1.jpg` 2477403B md5 `4a24abe9…a6faed`、`小班乙/p2.jpg` 2113606B md5 `fa2f07d1…c9148`，与设备 md5 一致）→ `d015/readback/attachments/`。
+- 授权后逐条清（LYA-AL00）：`JonyMap/data/default/`、`data/v1xiaoban/`、`Download/{v1probe,v1db,v1out}/`、`DCIM/JonyMap/v1maindb/`、`JonyMap/export/{shp,db,kml}/`（含 hotfix8 失败空目录 `db/default_202612231455`；三子目录清后 export 空→一并删）。
+- 清后状态：`JonyMap/data/` 仅剩旧探针层 7 个（big1500/empty4490/newpoint/noname4490/wgs84/xiaoban4490/zm4490）；`DCIM/JonyMap/` 仅剩旧探针 7 个（big1500/empty4490/line4490/newpoint/paneltest/xiaoban4490/直接拍照）；`Download/v1*` 均不存在；`JonyMap/export` 不存在；旧包 `com.example.xiaofucamera` 0.8.20（lastUpdateTime 12-22 10:15:21）未动；`com.jony.map` 1.1.0（hotfix9，12-23 14:59:54）。
+- 下一步：V-2（Mate70 Pro/API≥31，装 hotfix9）→ MANAGE 主路径 / FUSE+WAL / M1 迁移真机段 / M5 反向回归 / API≥31 CANTOPEN 复现挂账。
