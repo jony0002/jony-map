@@ -93,4 +93,27 @@ class LayerRegistryTest {
         assertEquals(listOf("geo", "A", "B"), merged.map { it.name })
         assertEquals(listOf("g1", "a"), merged.take(2).map { it.id })
     }
+
+    @Test
+    fun `P-01 persistable 过滤主库层_其余类型原样保留`() {
+        val geo = geoLayer()
+        val kml = MapLayer(id = "k1", name = "kml", type = LayerType.KML)
+        val shp = MapLayer(id = "s1", name = "shp", type = LayerType.SHP, filePath = "/d/s/s.shp")
+        val main = MapLayer(id = "m1", name = "main", type = LayerType.MAIN_DB)
+        val out = LayerRegistry.persistable(listOf(main, geo, shp, kml))
+        assertEquals(listOf("geo", "shp", "kml"), out.map { it.name })
+        assertTrue(out.none { it.type == LayerType.MAIN_DB })
+    }
+
+    @Test
+    fun `P-02 旧版本污染JSON含主库层副本_load过滤后可自愈`() {
+        // V-2 真机现场：显隐/重命名触发全量保存，把 MAIN_DB 写入 map_layers.json；
+        // 读取时经 persistable 过滤 → 主库层不再出现在持久化列表，merge 也不复活。
+        val mainCopy = MapLayer(id = "m1", name = "v2xiaoban", type = LayerType.MAIN_DB)
+        val kml = MapLayer(id = "k1", name = "kml", type = LayerType.KML)
+        val persisted = LayerRegistry.persistable(listOf(mainCopy, kml))
+        assertEquals(listOf("kml"), persisted.map { it.name })
+        val merged = LayerRegistry.merge(persisted = persisted, scanned = emptyList())
+        assertTrue(merged.none { it.type == LayerType.MAIN_DB })
+    }
 }

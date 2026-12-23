@@ -3371,8 +3371,13 @@ class AppViewModel @Inject constructor(
         // 按「图层名+字段值」把选中关系重新对账（下标重算，标识不变）。
         reconcileMapSelection()
         viewModelScope.launch {
-            runCatching { mapLayerRepository.saveLayers(layers) }
-                .onFailure { failure -> reportFailure("updateMapLayers", failure) }
+            // V-2 真机实证：全量保存会把内存里的主库层（MAIN_DB）写进 map_layers.json 成副本，
+            // 下次启动副本 + 库层叠加重复 —— 落盘前过滤 MAIN_DB（库即真相，见 LayerRegistry.persistable）
+            runCatching {
+                mapLayerRepository.saveLayers(
+                    com.example.xiaofucamera.core.layer.LayerRegistry.persistable(layers)
+                )
+            }.onFailure { failure -> reportFailure("updateMapLayers", failure) }
         }
     }
 
@@ -3621,8 +3626,11 @@ class AppViewModel @Inject constructor(
         _mapLayers.update { remaining }
         reconcileMapSelection()
         viewModelScope.launch {
-            runCatching { mapLayerRepository.saveLayers(remaining) }
-                .onFailure { failure -> reportFailure("removeMapLayer", failure) }
+            runCatching {
+                mapLayerRepository.saveLayers(
+                    com.example.xiaofucamera.core.layer.LayerRegistry.persistable(remaining)
+                )
+            }.onFailure { failure -> reportFailure("removeMapLayer", failure) }
 
             // 块2a-1：SHP 层的数据本体在 JonyMap/data/<图层>/；移除图层即删本层目录
             // （仅限 dataRoot 直接子目录；照片归档目录仍走下面的空目录清理，不连带删照片）。
@@ -3891,7 +3899,10 @@ class AppViewModel @Inject constructor(
     private fun loadMapLayers() {
         viewModelScope.launch {
             runCatching {
-                val persisted = mapLayerRepository.loadLayers()
+                // V-2 真机实证：过滤旧版本误写入 map_layers.json 的主库层副本（库即真相，自愈）
+                val persisted = com.example.xiaofucamera.core.layer.LayerRegistry.persistable(
+                    mapLayerRepository.loadLayers()
+                )
                 // 块2a-2：启动走缓存编排（data/ 指纹 → 复用/重扫/删除；坏库自动删库重建并记日志，
                 // 任何异常回退 ShpLayerStore.scan() 纯文件扫描）。文件是真相，缓存可删可重建。
                 val scanned = withContext(Dispatchers.IO) {
@@ -3907,7 +3918,11 @@ class AppViewModel @Inject constructor(
                 }
                 val merged = LayerRegistry.merge(persisted, scanned)
                 if (merged != persisted) {
-                    runCatching { mapLayerRepository.saveLayers(merged) }
+                    runCatching {
+                        mapLayerRepository.saveLayers(
+                            com.example.xiaofucamera.core.layer.LayerRegistry.persistable(merged)
+                        )
+                    }
                         .onFailure { Log.w("XC_MapLayer", "合并扫描图层后保存失败", it) }
                 }
                 merged

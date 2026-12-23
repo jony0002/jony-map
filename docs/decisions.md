@@ -457,3 +457,11 @@
 - 授权后逐条清（LYA-AL00）：`JonyMap/data/default/`、`data/v1xiaoban/`、`Download/{v1probe,v1db,v1out}/`、`DCIM/JonyMap/v1maindb/`、`JonyMap/export/{shp,db,kml}/`（含 hotfix8 失败空目录 `db/default_202612231455`；三子目录清后 export 空→一并删）。
 - 清后状态：`JonyMap/data/` 仅剩旧探针层 7 个（big1500/empty4490/newpoint/noname4490/wgs84/xiaoban4490/zm4490）；`DCIM/JonyMap/` 仅剩旧探针 7 个（big1500/empty4490/line4490/newpoint/paneltest/xiaoban4490/直接拍照）；`Download/v1*` 均不存在；`JonyMap/export` 不存在；旧包 `com.example.xiaofucamera` 0.8.20（lastUpdateTime 12-22 10:15:21）未动；`com.jony.map` 1.1.0（hotfix9，12-23 14:59:54）。
 - 下一步：V-2（Mate70 Pro/API≥31，装 hotfix9）→ MANAGE 主路径 / FUSE+WAL / M1 迁移真机段 / M5 反向回归 / API≥31 CANTOPEN 复现挂账。
+
+### 2.37 2026-12-23（下午）**V-2 真机（PLR-AL30 / Android 12 / API 31）+ 主库层持久化泄漏修复（hotfix10）**
+
+- **设备**：PLR-AL30（HUAWEI，用户称 Mate70 Pro，按实测记；serial 4ZB0225910069489，Android 12/API 31，HarmonyOS 4.3.0.189）；旧包未装本机；清 C 测试残留（先备份 C8 库到 d012）后净装 hotfix9（`63a7c79c…`；⚠️ `-aligned` 为未签名中间产物，签名包=hotfix9.apk）。
+- **五步全过**：①MANAGE 主路径公共根建库/导入 4 层/渲染（v2local buckets=1）/重启 3 层恢复；②FUSE+WAL：db 头 2/2、wal 持久、2000 要素导入窗口 30ms 采样抓到 `-wal/-shm` 出现→关闭清侧车、integrity ok；③M1：无 MANAGE 兜底库落 Download→失败注入（同名目录阻塞，outcome=Failed 旧库保留、伪造侧车清）→清除现场后重启 Migrated（mkdirs、旧库+侧车清净、audit MIGRATE from/to）；④M5：已授权公共根在位时不误走兜底（重启 1 层、导入落公共根、Download 空）；⑤API31 CANTOPEN **未复现**（兜底可用，与 d010 A12 一致；仅 A16 模拟器复现→Phase 2 前置不变）。
+- **新缺陷（V-2 真机抓到）**：主库层被写进 `map_layers.json` —— 切显隐/重命名等走 `updateMapLayers` 全量 `saveLayers`，把内存 MAIN_DB 层写成持久化副本；`merge` 对非 SHP 原样保留 → 下次启动副本+库层叠加重复（真机 4→8 行；删库后副本仍渲染）。
+- **修复 hotfix10 `d8bdff2b…df71`**：`LayerRegistry.persistable` 过滤 MAIN_DB；三处 saveLayers + loadLayers 读取均经 persistable（旧污染 JSON 启动自愈）；单测 2281/0/0（2 skipped，+LayerRegistryTest P-01/P-02 + MainDbLayerPersistSourceTest 2 钉）；`install -r` 保留污染现场验证：列表自愈 5、显隐+重启仍 5、主库层加载 2 层、integrity ok。
+- 文档：执行单 §13；注册表 d016；Phase 1 关账待用户确认残留清理。

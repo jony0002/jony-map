@@ -27,6 +27,17 @@ object LayerRegistry {
     private fun normalize(path: String): String =
         path.replace('\\', '/').trimEnd('/').let { File(it).absolutePath.replace('\\', '/') }
 
+    /**
+     * 可持久化图层（写 map_layers.json 的过滤口径，V-2 真机 PLR-AL30/API31 实证，12-23）：
+     * **主库层（MAIN_DB）不落 map_layers.json**——库即真相，主库层由 loadMainDbLayers 从
+     * `<工程>.db` 现读。显隐切换/重命名/改 idField 等都走 updateMapLayers 全量保存；若不过滤，
+     * 内存里的主库层会被写进 JSON 成"持久化副本"，下次启动持久化副本 + 库层叠加 → 列表与
+     * 渲染重复累加（真机实证：4 次导入 + 多次显隐后 4 层变 8 行）。旧版本已污染的 JSON 在
+     * loadMapLayers 读取时用本函数过滤即可自愈（merge 后会回写干净列表）。
+     */
+    fun persistable(layers: List<MapLayer>): List<MapLayer> =
+        layers.filter { it.type != LayerType.MAIN_DB }
+
     fun merge(persisted: List<MapLayer>, scanned: List<ScannedRef>): List<MapLayer> {
         val scannedByPath = LinkedHashMap<String, ScannedRef>()
         for (ref in scanned) scannedByPath[normalize(ref.shpPath)] = ref
