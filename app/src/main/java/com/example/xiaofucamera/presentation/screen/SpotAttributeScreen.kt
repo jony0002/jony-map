@@ -1,9 +1,12 @@
 package com.example.xiaofucamera.presentation.screen
 
 import android.os.Environment
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,16 +28,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +54,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.xiaofucamera.core.SpotPhotoDirectory
+import com.example.xiaofucamera.domain.model.MainDbAttrEditModel
+import com.example.xiaofucamera.domain.model.MainDbAttrField
 import com.example.xiaofucamera.domain.model.Photo
 import com.example.xiaofucamera.presentation.viewmodel.AppViewModel
 import kotlinx.coroutines.Dispatchers
@@ -84,8 +94,31 @@ fun SpotAttributeScreen(
     /** v0.2.1 第 10 件批复：属性页「拍照」→ 跳相机页预览确认（不盲拍直出） */
     onCaptureWithPreview: () -> Unit,
     appViewModel: AppViewModel,
+    /** 阶段 3 G1：主库层属性编辑入口（默认 false／null → 非主库层逐位不变）。 */
+    isMainDbLayer: Boolean = false,
+    onLoadMainDbAttr: (suspend (layerName: String, spotId: String) -> MainDbAttrEditModel?)? = null,
+    onSaveMainDbAttr: ((layerName: String, spotId: String, expectRev: Long, fieldId: Long, raw: String?, onDone: (Boolean, String?) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    // 阶段 3 G1：主库属性模型（只读加载；保存成功后刷新 tick 重读拿新 rev）
+    var mainDbModel by remember { mutableStateOf<MainDbAttrEditModel?>(null) }
+    var mainDbError by remember { mutableStateOf<String?>(null) }
+    var mainDbTick by remember { mutableIntStateOf(0) }
+    var mainDbSaving by remember { mutableStateOf(false) }
+    var mainDbEditField by remember { mutableStateOf<MainDbAttrField?>(null) }
+    var mainDbSaveError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(isMainDbLayer, layerName, spotId, mainDbTick) {
+        if (isMainDbLayer && onLoadMainDbAttr != null) {
+            mainDbError = null
+            val model = onLoadMainDbAttr(layerName, spotId)
+            if (model == null) {
+                mainDbError = "主库属性读取失败"
+            } else {
+                mainDbModel = model
+            }
+        }
+    }
     // v0.2.1 第 10 件批复（更正版）：属性页「拍照」按钮保留，但不再自带
     // ImageCapture 盲拍绑定（原实现直接 takePicture 无预览）——点击经
     // [onCaptureWithPreview] 跳相机页预览确认。无预览盲拍语义全局废弃，
@@ -190,10 +223,11 @@ fun SpotAttributeScreen(
             }
 
             TabRow(selectedTabIndex = tab) {
+                val attrCount = if (isMainDbLayer) mainDbModel?.fields?.size else attributes?.size
                 Tab(
                     selected = tab == 0,
                     onClick = { tab = 0 },
-                    text = { Text("属性${attributes?.let { "（${it.size}）" } ?: ""}") }
+                    text = { Text("属性${attrCount?.let { "（$it）" } ?: ""}") }
                 )
                 Tab(
                     selected = tab == 1,
@@ -203,11 +237,264 @@ fun SpotAttributeScreen(
             }
 
             when {
-                tab == 0 -> AttributeTable(attributes, loadingError)
+                tab == 0 -> if (isMainDbLayer) {
+                    MainDbAttrContent(
+                        model = mainDbModel,
+                        error = mainDbError,
+                        saveError = mainDbSaveError,
+                        onEdit = { field ->
+                            mainDbSaveError = null
+                            mainDbEditField = field
+                        },
+                    )
+                } else {
+                    AttributeTable(attributes, loadingError)
+                }
                 else -> PhotoGrid(spotPhotos, onOpenPhoto)
             }
         }
     }
+
+    // 阶段 3 G1：单字段编辑对话框（选中要素 → 属性页 → 点字段行 → 改/保存）
+    val editingField = mainDbEditField
+    val modelForEdit = mainDbModel
+    if (editingField != null && modelForEdit != null) {
+        MainDbAttrEditDialog(
+            model = modelForEdit,
+            field = editingField,
+            saving = mainDbSaving,
+            error = mainDbSaveError,
+            onCancel = {
+                if (!mainDbSaving) {
+                    mainDbEditField = null
+                    mainDbSaveError = null
+                }
+            },
+            onSave = { raw ->
+                if (!mainDbSaving && onSaveMainDbAttr != null) {
+                    mainDbSaving = true
+                    mainDbSaveError = null
+                    onSaveMainDbAttr(
+                        layerName,
+                        spotId,
+                        modelForEdit.rev,
+                        editingField.fieldId,
+                        raw,
+                    ) { ok, err ->
+                        mainDbSaving = false
+                        if (ok) {
+                            mainDbEditField = null
+                            mainDbSaveError = null
+                            mainDbTick++
+                            Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+                        } else {
+                            mainDbSaveError = err ?: "保存失败"
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 阶段 3 G1：主库层属性 tab 渲染（JONYID 行 + 字段原值）。
+ * 只读层/不可编字段不给点击入口，只读原因在顶部与行尾明示。
+ */
+@Composable
+private fun MainDbAttrContent(
+    model: MainDbAttrEditModel?,
+    error: String?,
+    saveError: String?,
+    onEdit: (MainDbAttrField) -> Unit,
+) {
+    when {
+        error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(error, color = MaterialTheme.colorScheme.error)
+        }
+        model == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "JONYID",
+                            modifier = Modifier.width(128.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            "JONY${model.jonyid}",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (!model.editable) {
+                        Text(
+                            "只读：${model.blockReason ?: "只读"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (saveError != null) {
+                        Text(
+                            saveError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+            itemsIndexed(model.fields, key = { _, field -> field.fieldId }) { index, field ->
+                val clickable = model.editable && field.editable
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (index % 2 == 0) MaterialTheme.colorScheme.surface
+                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        )
+                        .then(if (clickable) Modifier.clickable { onEdit(field) } else Modifier)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        field.name,
+                        modifier = Modifier.width(128.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            field.value?.takeIf { it.isNotEmpty() } ?: "—",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (!field.editable && field.readOnlyReason != null) {
+                            Text(
+                                "只读：${field.readOnlyReason}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 阶段 3 G1：单字段编辑框（文本/整数/小数/日期/字典单选/布尔单选；保存失败框内红字不关框）。 */
+@Composable
+private fun MainDbAttrEditDialog(
+    model: MainDbAttrEditModel,
+    field: MainDbAttrField,
+    saving: Boolean,
+    error: String?,
+    onCancel: () -> Unit,
+    onSave: (String?) -> Unit,
+) {
+    var input by remember(field.fieldId) { mutableStateOf(field.value ?: "") }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onCancel() },
+        title = { Text(field.name) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                when {
+                    field.fieldType == "DICT" -> {
+                        val options = if (field.required) field.options else listOf("") + field.options
+                        options.forEach { option ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { input = option }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = input == option,
+                                    onClick = { input = option },
+                                )
+                                Text(option.ifEmpty { "（清空）" })
+                            }
+                        }
+                    }
+                    field.fieldType == "BOOLEAN" -> {
+                        val options = if (field.required) listOf("T", "F") else listOf("", "T", "F")
+                        options.forEach { option ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { input = option }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = input == option,
+                                    onClick = { input = option },
+                                )
+                                Text(option.ifEmpty { "（清空）" })
+                            }
+                        }
+                    }
+                    else -> {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            label = { Text(field.name) },
+                            supportingText = {
+                                val hint = when {
+                                    field.fieldType == "DATE" && field.required -> "yyyy-MM-dd；必填，不能为空"
+                                    field.fieldType == "DATE" -> "yyyy-MM-dd"
+                                    field.required -> "必填，不能为空"
+                                    else -> ""
+                                }
+                                if (hint.isNotEmpty()) Text(hint)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (!model.nameField.isNullOrBlank() && field.name == model.nameField) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "提示：修改名称后，旧 F 号照片目录不再合并显示（JONY 照片目录不受影响）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(input) }, enabled = !saving) {
+                Text(if (saving) "保存中…" else "保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel, enabled = !saving) {
+                Text("取消")
+            }
+        },
+    )
 }
 
 /** 全字段两列表格（字段名 + 值，DBF 原序全列）。 */

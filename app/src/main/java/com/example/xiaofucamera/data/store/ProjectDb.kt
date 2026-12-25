@@ -174,7 +174,7 @@ class ProjectDb private constructor(
 
     override fun listFieldDefs(layerId: Long): List<FieldDefRow> =
         db.rawQuery(
-            "SELECT field_id,name,alias,type,length,required,default_value,ord FROM field_def WHERE layer_id=? ORDER BY ord",
+            "SELECT field_id,name,alias,type,length,required,default_value,ord,dict_id FROM field_def WHERE layer_id=? ORDER BY ord",
             arrayOf(layerId.toString()),
         ).use { c ->
             rowsOf(c) { r ->
@@ -187,6 +187,7 @@ class ProjectDb private constructor(
                     required = (r[5] as Long) == 1L,
                     defaultValue = r[6] as String?,
                     ord = (r[7] as Long).toInt(),
+                    dictId = (r[8] as Long?),
                 )
             }
         }
@@ -257,11 +258,18 @@ class ProjectDb private constructor(
         } else emptyArray()
         val sql = "SELECT $colList FROM $table $where ORDER BY $table.fid LIMIT $limit OFFSET $offset"
         return db.rawQuery(sql, args).use { c ->
-            rowsOf(c) { r ->
+            val out = ArrayList<FeatureRow>()
+            while (c.moveToNext()) {
                 val attrs = HashMap<Long, String?>()
-                for (i in defs.indices) attrs[defs[i].fieldId] = r[3 + i] as String?
-                FeatureRow(r[0] as Long, r[1] as Long, r[2] as ByteArray, attrs)
+                for (i in defs.indices) {
+                    // G1 收口：属性列一律按文本读（getString 对 INTEGER/REAL 也返回十进制文本），
+                    // 避免 typedValue 返回 Long/Double 后在 `as String?` 处 ClassCastException。
+                    val ci = 3 + i
+                    attrs[defs[i].fieldId] = if (c.isNull(ci)) null else c.getString(ci)
+                }
+                out += FeatureRow(c.getLong(0), c.getLong(1), c.getBlob(2), attrs)
             }
+            out
         }
     }
 
@@ -272,7 +280,10 @@ class ProjectDb private constructor(
         return db.rawQuery("SELECT $colList FROM $table WHERE jonyid=? LIMIT 1", arrayOf(jonyid.toString())).use { c ->
             if (!c.moveToFirst()) return@use null
             val attrs = HashMap<Long, String?>()
-            for (i in defs.indices) attrs[defs[i].fieldId] = typedValue(c, 3 + i) as String?
+            for (i in defs.indices) {
+                val ci = 3 + i
+                attrs[defs[i].fieldId] = if (c.isNull(ci)) null else c.getString(ci)
+            }
             FeatureRow(c.getLong(0), c.getLong(1), c.getBlob(2), attrs)
         }
     }
@@ -289,6 +300,52 @@ class ProjectDb private constructor(
             runCatching { stmt.close() }
         }
     }
+
+    override fun updateFeatureAttr(
+        layerId: Long,
+        jonyid: Long,
+        fieldId: Long,
+        value: String?,
+        updatedAt: String,
+    ): Boolean {
+        // 阶段 3 G1：只写 c_<fieldId> + updated_at（fid/jonyid/geom/bbox/created_at 恒不动）。
+        // A10/API29 兼容：普通 UPDATE + compileStatement.executeUpdateDelete()（无 UPSERT/RETURNING/PRAGMA）。
+        // 列类型按 field_def.type 映射（INTEGER→bindLong / REAL→bindDouble / 其余 bindString），
+        // 与建表时 MainDbSchema.sqlTypeOf 同一来源；字段不在本层定义 → 零变化返回 false。
+        val def = listFieldDefs(layerId).firstOrNull { it.fieldId == fieldId } ?: return false
+        val sqlType = MainDbSchema.sqlTypeOf(def.type)
+        val stmt = db.compileStatement(
+            "UPDATE feat_$layerId SET c_$fieldId=?, updated_at=? WHERE jonyid=?"
+        )
+        try {
+            if (value == null) {
+                stmt.bindNull(1)
+            } else {
+                when (sqlType) {
+                    "INTEGER" -> stmt.bindLong(1, value.toLongOrNull() ?: return false)
+                    "REAL" -> stmt.bindDouble(1, value.toDoubleOrNull() ?: return false)
+                    else -> stmt.bindString(1, value)
+                }
+            }
+            stmt.bindString(2, updatedAt)
+            stmt.bindLong(3, jonyid)
+            return stmt.executeUpdateDelete() > 0
+        } finally {
+            runCatching { stmt.close() }
+        }
+    }
+
+    override fun listDict(dictId: Long): List<DictEntryRow> =
+        db.rawQuery(
+            "SELECT dict_id,code,label,ord FROM dict WHERE dict_id=? ORDER BY ord",
+            arrayOf(dictId.toString()),
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(DictEntryRow(c.getLong(0), c.getString(1), c.getString(2), c.getInt(3)))
+                }
+            }
+        }
 
     private fun tableHasBbox(table: String): Boolean =
         db.rawQuery("PRAGMA table_info($table)", null).use { c ->

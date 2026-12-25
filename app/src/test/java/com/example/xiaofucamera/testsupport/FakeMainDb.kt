@@ -1,6 +1,7 @@
 package com.example.xiaofucamera.testsupport
 
 import com.example.xiaofucamera.data.store.AuditEntry
+import com.example.xiaofucamera.data.store.DictEntryRow
 import com.example.xiaofucamera.data.store.FeatureInsert
 import com.example.xiaofucamera.data.store.FeatureRow
 import com.example.xiaofucamera.data.store.FieldDefRow
@@ -23,12 +24,27 @@ class FakeMainDb(
     val features = LinkedHashMap<Long, MutableList<FeatureRow>>()
     val seqs = LinkedHashMap<Long, SeqRow>()
     val audits = mutableListOf<AuditEntry>()
+    /** G1：dict 只读存储（dictId → 条目）。 */
+    val dicts = LinkedHashMap<Long, MutableList<DictEntryRow>>()
     var transactions = 0
     var committed = 0
     var rolledBack = 0
     var failNextInsert = false
     var failNextDelete = false
     var deleteCalls = 0
+    /** G1 updateFeatureAttr 计数（成功/失败都会计入调用次数）。 */
+    var updateCalls = 0
+    var failNextUpdate = false
+    /** G1 注入：updateFeatureAttr 返回 false（模拟影响 0 行，T-G1-25）。 */
+    var updateReturnsFalse = false
+    /** G1 注入：updateFeatureAttr 返回 true 但不落 attrs（模拟回读自检失败，T-G1-26）。 */
+    var updateSkipsPersist = false
+    var lastUpdateUpdatedAt: String? = null
+
+    /** G1：注册字典条目（测试夹具用）。 */
+    fun registerDict(dictId: Long, entries: List<DictEntryRow>) {
+        dicts[dictId] = entries.toMutableList()
+    }
 
     private var nextLayerId = 1L
     private var nextAuditId = 1L
@@ -105,6 +121,38 @@ class FakeMainDb(
         deleteCalls++
         return true
     }
+
+    override fun updateFeatureAttr(
+        layerId: Long,
+        jonyid: Long,
+        fieldId: Long,
+        value: String?,
+        updatedAt: String,
+    ): Boolean {
+        updateCalls++
+        if (failNextUpdate) {
+            failNextUpdate = false
+            throw IllegalStateException("模拟属性更新失败（T-G1-24）")
+        }
+        if (updateReturnsFalse) {
+            updateReturnsFalse = false
+            return false
+        }
+        val list = features[layerId] ?: return false
+        val idx = list.indexOfFirst { it.jonyid == jonyid }
+        if (idx < 0) return false
+        lastUpdateUpdatedAt = updatedAt
+        if (updateSkipsPersist) return true
+        // 替换整条 FeatureRow（copy attrs）而不是原地改 map——否则事务快照回滚失效。
+        val old = list[idx]
+        val newAttrs = HashMap<Long, String?>(old.attrs)
+        newAttrs[fieldId] = value
+        list[idx] = old.copy(attrs = newAttrs)
+        return true
+    }
+
+    override fun listDict(dictId: Long): List<DictEntryRow> =
+        dicts[dictId]?.sortedBy { it.ord } ?: emptyList()
 
     override fun queryViewport(
         layerId: Long,

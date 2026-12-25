@@ -869,7 +869,12 @@ fun AppNavHost(
                 onCaptureWithPreview = {
                     appViewModel.setPendingSpotCapture(spotId)
                     navController.navigate(NavRoutes.Camera.route)
-                }
+                },
+                // 阶段 3 G1：主库层属性编辑（只读/混合/Z·M/非 4490 由 ViewModel 判只读并给原因）
+                isMainDbLayer = attrLayer?.type ==
+                    com.example.xiaofucamera.domain.model.LayerType.MAIN_DB,
+                onLoadMainDbAttr = appViewModel::loadMainDbAttrModel,
+                onSaveMainDbAttr = appViewModel::saveMainDbAttrField,
             )
         }
         }

@@ -54,6 +54,24 @@ interface MainDbApi : Closeable {
      */
     fun deleteFeatureByJonyId(layerId: Long, jonyid: Long): Boolean
 
+    /**
+     * 单字段属性更新（阶段 3 G1；调用方保证在事务内）。
+     * 只写 `c_<fieldId>` 与 `updated_at`；`fid/jonyid/geom/minx..maxy/created_at` 恒不动。
+     * 真实现：普通 `UPDATE … WHERE jonyid=?` + `executeUpdateDelete()`（A10 SQLite 3.22 兼容，
+     * 无 UPSERT/RETURNING；绑定按 `MainDbSchema.sqlTypeOf` 列类型）。
+     * @return true = 更新到 1 行；false = 该 JONYID 不存在或字段列无效（零变化）。
+     */
+    fun updateFeatureAttr(
+        layerId: Long,
+        jonyid: Long,
+        fieldId: Long,
+        value: String?,
+        updatedAt: String,
+    ): Boolean
+
+    /** 字典选项（阶段 3 G1 只读）：按 dict_id 取条目（ord 升序）。 */
+    fun listDict(dictId: Long): List<DictEntryRow>
+
     /** 视口/按范围查询（rtree 或 bbox 降级；id 语义=fid；limit/offset 分页）。 */
     fun queryViewport(
         layerId: Long,
@@ -101,6 +119,16 @@ data class FieldDefRow(
     val length: Int? = null,
     val required: Boolean = false,
     val defaultValue: String? = null,
+    val ord: Int = 0,
+    /** 字典引用（`field_def.dict_id`；仅 DICT 字段非空，G1 只读）。 */
+    val dictId: Long? = null,
+)
+
+/** dict 表行（G1 只读；`code`/`label` 是字典码与显示值，唯一键 `(dict_id, code)`）。 */
+data class DictEntryRow(
+    val dictId: Long,
+    val code: String,
+    val label: String,
     val ord: Int = 0,
 )
 

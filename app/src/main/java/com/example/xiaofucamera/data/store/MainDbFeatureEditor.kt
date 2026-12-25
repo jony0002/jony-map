@@ -5,6 +5,7 @@ import com.example.xiaofucamera.core.geometry.EditGeometry
 import com.example.xiaofucamera.core.geometry.EditGeometryCode
 import com.example.xiaofucamera.core.geometry.EditGeometryValidator
 import com.example.xiaofucamera.core.geometry.GeometryCheck
+import com.example.xiaofucamera.core.layer.MainDbAttrRules
 import com.example.xiaofucamera.domain.model.FeatureType
 import com.example.xiaofucamera.domain.model.GeoCoordinate
 import com.example.xiaofucamera.domain.model.MainDbLayerMeta
@@ -46,6 +47,14 @@ class MainDbFeatureEditor(
 
         /** 删除成功：层要素总数、被删行 fid 与业务名值（取证日志用）。 */
         data class Deleted(val featureCount: Int, val deletedFid: Long?, val deletedName: String?) : Outcome()
+
+        /** 属性更新成功（阶段 3 G1）：jonyid、字段 id/名、写入的规范值（null = 清空）。 */
+        data class Updated(
+            val jonyid: Long,
+            val fieldId: Long,
+            val fieldName: String,
+            val newValue: String?,
+        ) : Outcome()
 
         data class Rejected(val error: EditGeometry) : Outcome()
     }
@@ -222,6 +231,111 @@ class MainDbFeatureEditor(
     private fun reject(code: EditGeometryCode, message: String): Outcome.Rejected =
         Outcome.Rejected(EditGeometry(code, message))
 
+    /**
+     * 单字段属性更新（阶段 3 G1，纸面 §2.4）：只写 `feat_<lid>.c_<fieldId>` + `updated_at`。
+     *
+     * 链路：层可编复核 → 字段存在/可编复核 → [MainDbAttrRules.validateEdit] 校验 →
+     * `rev:<layerId>` CAS → 单事务（查要素 → [MainDbApi.updateFeatureAttr] → meta rev+1 →
+     * audit `op=UPDATE`）→ 写后回读自检；任一步失败整体回滚（零写入返回同左）。
+     *
+     * 不改 JONYID/seq/geom/bbox/照片键；`photo_ref` 不启用；audit detail 不存大 diff（G1-04 甲）。
+     */
+    fun updateField(
+        layerId: Long,
+        expectRev: Long,
+        jonyid: Long,
+        fieldId: Long,
+        rawValue: String?,
+    ): Outcome {
+        val layer = db.listLayers().firstOrNull { it.layerId == layerId }
+            ?: return reject(EditGeometryCode.NOT_COLLECTABLE, "主库图层不存在（只读）")
+        // 可编复核：只读/混合/Z·M/非 4490 不可编（复用采集同一规则）
+        MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)?.let { reason ->
+            return reject(EditGeometryCode.NOT_COLLECTABLE, reason)
+        }
+        val defs = db.listFieldDefs(layerId)
+        val row = defs.firstOrNull { it.fieldId == fieldId }
+            ?: return reject(EditGeometryCode.FIELD_INVALID, "字段不存在")
+        val dictLabels: List<String>? = if (row.type.equals("DICT", ignoreCase = true)) {
+            row.dictId?.let { dictId ->
+                runCatching { db.listDict(dictId).map { it.label } }.getOrNull()
+            }
+        } else null
+        val field = MainDbAttrRules.toLayerFieldDef(row, dictLabels)
+            ?: return reject(EditGeometryCode.FIELD_INVALID, MainDbAttrRules.HINT_FIELD_TYPE_UNSUPPORTED)
+        MainDbAttrRules.fieldReadOnlyReason(
+            row = row,
+            layerEditable = true,
+            layerReason = null,
+            dictLabels = dictLabels,
+        )?.let { return reject(EditGeometryCode.FIELD_INVALID, it) }
+        MainDbAttrRules.validateEdit(field, rawValue, row.required)?.let { message ->
+            return reject(EditGeometryCode.FIELD_INVALID, message)
+        }
+        val revKey = MainDbLayerMeta.revMetaKey(layerId)
+        val curRev = db.getMeta(revKey)?.toLongOrNull() ?: 0L
+        if (curRev != expectRev) {
+            return reject(
+                EditGeometryCode.CONCURRENT_MODIFIED,
+                "图层已被其他操作修改（rev=$curRev，内存=$expectRev），请刷新后重试",
+            )
+        }
+        // 空值归一（G1-01 甲）：trim 后为空 → 清空写 NULL；非空原样写（不静默 trim）。
+        val normalized = MainDbAttrRules.normalizeInput(rawValue)
+        val expected = MainDbAttrRules.canonical(field, normalized)
+        val ts = now()
+        db.beginTransaction()
+        try {
+            val existing = db.findFeatureByJonyId(layerId, jonyid)
+            if (existing == null) {
+                db.endTransaction(false)
+                return reject(EditGeometryCode.NOT_FOUND, "要素不存在（JONY$jonyid 可能已被删除）")
+            }
+            val updated = db.updateFeatureAttr(layerId, jonyid, fieldId, expected, ts)
+            if (!updated) {
+                db.endTransaction(false)
+                return reject(EditGeometryCode.NOT_FOUND, "要素不存在（JONY$jonyid 可能已被删除）")
+            }
+            db.setMeta(revKey, (curRev + 1).toString())
+            val detail = buildString {
+                append("{\"jonyid\":$jonyid")
+                append(",\"fid\":${existing.fid}")
+                append(",\"field\":${AuditDetailPolicy.jsonString(row.name)}")
+                append(",\"fieldId\":$fieldId")
+                append(",\"rev\":${curRev + 1}")
+                append(",\"source\":\"attr-edit\"}")
+            }
+            db.insertAudit(
+                AuditEntry(
+                    ts = ts,
+                    op = OP_UPDATE,
+                    layerId = layerId,
+                    fid = existing.fid,
+                    jonyid = jonyid,
+                    detail = AuditDetailPolicy.clamp(detail),
+                    appVersion = appVersion,
+                    device = device,
+                )
+            )
+            db.endTransaction(true)
+        } catch (e: Exception) {
+            runCatching { db.endTransaction(false) }
+            return reject(EditGeometryCode.IO_ERROR, "更新失败：${e.message ?: e.javaClass.simpleName}")
+        }
+        // 写后回读自检（不静默成功）
+        val stored = runCatching { db.findFeatureByJonyId(layerId, jonyid) }.getOrNull()
+            ?: return reject(EditGeometryCode.IO_ERROR, "更新后回读自检失败（JONY$jonyid 未找到）")
+        if (MainDbAttrRules.canonical(field, stored.attrs[fieldId]) != expected) {
+            return reject(EditGeometryCode.IO_ERROR, "更新后回读自检失败（字段值不一致）")
+        }
+        return Outcome.Updated(
+            jonyid = jonyid,
+            fieldId = fieldId,
+            fieldName = row.name,
+            newValue = expected,
+        )
+    }
+
     /** bbox：`[minLon, maxLon, minLat, maxLat]`（与 `ShpImporter.bboxOf` / `FeatureInsert.bbox` 同序）。 */
     private fun bboxOf(points: List<GeoCoordinate>): DoubleArray {
         var minLon = Double.MAX_VALUE
@@ -240,5 +354,6 @@ class MainDbFeatureEditor(
     companion object {
         const val OP_APPEND = "APPEND"
         const val OP_DELETE = "DELETE"
+        const val OP_UPDATE = "UPDATE"
     }
 }

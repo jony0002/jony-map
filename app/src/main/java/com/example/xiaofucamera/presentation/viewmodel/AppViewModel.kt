@@ -8,6 +8,9 @@ import com.example.xiaofucamera.core.MapLayerColumnizer
 import com.example.xiaofucamera.core.geometry.EditGeometry
 import com.example.xiaofucamera.core.geometry.EditGeometryCode
 import com.example.xiaofucamera.core.layer.AppendFeatureResult
+import com.example.xiaofucamera.core.layer.MainDbAttrRules
+import com.example.xiaofucamera.domain.model.MainDbAttrEditModel
+import com.example.xiaofucamera.domain.model.MainDbLayerMeta
 import com.example.xiaofucamera.core.MapSpotKey
 import com.example.xiaofucamera.data.store.MainDbBridge
 import com.example.xiaofucamera.data.store.MainDbFeatureEditor
@@ -3724,6 +3727,9 @@ class AppViewModel @Inject constructor(
                 is MainDbFeatureEditor.Outcome.Deleted -> {
                     onResult(AppendFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（追加返回删除结果）"))
                 }
+                is MainDbFeatureEditor.Outcome.Updated -> {
+                    onResult(AppendFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（追加返回更新结果）"))
+                }
             }
         }
     }
@@ -3794,6 +3800,9 @@ class AppViewModel @Inject constructor(
                 is MainDbFeatureEditor.Outcome.Appended -> {
                     onResult(DeleteFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（删除返回追加结果）"))
                 }
+                is MainDbFeatureEditor.Outcome.Updated -> {
+                    onResult(DeleteFeatureResult.Rejected(EditGeometryCode.IO_ERROR.name, "内部状态异常（删除返回更新结果）"))
+                }
             }
         }
     }
@@ -3807,6 +3816,160 @@ class AppViewModel @Inject constructor(
     private fun appVersionName(): String = runCatching {
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: "?"
     }.getOrDefault("?")
+
+    /**
+     * 阶段 3 G1：主库要素属性编辑**读取模型**（只读；选中要素 → 属性页）。
+     *
+     * 口径：`field_def` 全字段 + `dict` 选项 + 当前值 + `rev:<layerId>`；
+     * 可编判定复用 [MapCollectRules.mainDbBlockReason]（只读/混合/Z·M/非 4490 不可编，
+     * 仍可看）；字段级只读原因走 [MainDbAttrRules.fieldReadOnlyReason]。
+     * 不写库、不碰 `map_layers.json`/`photo_ref`。
+     */
+    suspend fun loadMainDbAttrModel(layerName: String, spotId: String): MainDbAttrEditModel? {
+        val jonyid = jonyidOf(spotId) ?: return null
+        val model = withContext(Dispatchers.IO) {
+            vectorWorkMutex.withLock {
+                runCatching {
+                    val db = MainDbBridge.openMainDb(appContext)
+                    try {
+                        val layer = db.findLayerByName(layerName) ?: return@runCatching null
+                        val defs = db.listFieldDefs(layer.layerId)
+                        val feature = db.findFeatureByJonyId(layer.layerId, jonyid)
+                            ?: return@runCatching null
+                        val rev = db.getMeta(MainDbLayerMeta.revMetaKey(layer.layerId))
+                            ?.toLongOrNull() ?: 0L
+                        MainDbAttrRules.buildEditModel(
+                            layer = layer,
+                            defs = defs,
+                            feature = feature,
+                            rev = rev,
+                            dictProvider = { id -> db.listDict(id).map { it.label } },
+                        )
+                    } finally {
+                        runCatching { db.close() }
+                    }
+                }.onFailure { reportFailure("loadMainDbAttrModel", it) }.getOrNull()
+            }
+        }
+        if (model != null) {
+            Log.i(
+                "XC_Append",
+                "主库属性模型加载 layer=${model.layerName} jonyid=${model.jonyid} " +
+                    "fields=${model.fields.size} editable=${model.editable}"
+            )
+        }
+        return model
+    }
+
+    /**
+     * 阶段 3 G1：主库单字段属性保存（单事务，见 [MainDbFeatureEditor.updateField]）。
+     *
+     * 成功：单层重读同 id 替换（采集态 `collectTargetId` 不丢）+ 刷新 `rev`；
+     * 选中态 `spotId` 仍 `JONY<n>`、照片键不变，仅 `rawSpotId` 随业务名新值刷新并持久化
+     * （G1-06 甲：改 NAME 后旧 F 号照片目录不再合并展示，JONY 目录不受影响）。
+     * 失败：内存/选中态不动，回传原因（可直接展示）。
+     */
+    fun saveMainDbAttrField(
+        layerName: String,
+        spotId: String,
+        expectRev: Long,
+        fieldId: Long,
+        rawValue: String?,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        val jonyid = jonyidOf(spotId)
+        val layer = mapLayers.value.firstOrNull { it.name == layerName }
+        val meta = layer?.mainDbMeta
+        if (jonyid == null || layer == null || meta == null) {
+            Log.w(
+                "XC_Append",
+                "主库属性更新失败 layer=$layerName jonyid=$jonyid field=$fieldId " +
+                    "code=NOT_COLLECTABLE reason=主库层元数据缺失（只读）"
+            )
+            onDone(false, "主库层元数据缺失（只读）")
+            return
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                vectorWorkMutex.withLock {
+                    runCatching {
+                        val db = MainDbBridge.openMainDb(appContext)
+                        try {
+                            MainDbFeatureEditor(
+                                db = db,
+                                appVersion = appVersionName(),
+                                device = android.os.Build.MODEL ?: "unknown",
+                            ).updateField(
+                                layerId = meta.layerId,
+                                expectRev = expectRev,
+                                jonyid = jonyid,
+                                fieldId = fieldId,
+                                rawValue = rawValue,
+                            )
+                        } finally {
+                            runCatching { db.close() }
+                        }
+                    }.getOrElse { failure ->
+                        MainDbFeatureEditor.Outcome.Rejected(
+                            EditGeometry(
+                                EditGeometryCode.IO_ERROR,
+                                "更新失败：${failure.message ?: failure.javaClass.simpleName}",
+                            )
+                        )
+                    }
+                }
+            }
+            when (outcome) {
+                is MainDbFeatureEditor.Outcome.Rejected -> {
+                    Log.w(
+                        "XC_Append",
+                        "主库属性更新失败 layer=$layerName jonyid=$jonyid field=$fieldId " +
+                            "code=${outcome.error.code} reason=${outcome.error.message}"
+                    )
+                    onDone(false, outcome.error.message)
+                }
+                is MainDbFeatureEditor.Outcome.Updated -> {
+                    val refreshed = withContext(Dispatchers.IO) {
+                        runCatching { MainDbBridge.loadMainDbLayer(appContext, layer.name) }.getOrNull()
+                    }
+                    if (refreshed != null) {
+                        updateMapLayers(_mapLayers.value.map { l -> if (l.id == layer.id) refreshed else l })
+                    } else {
+                        Log.w("XC_Append", "主库属性更新后重读层失败「${layer.name}」（库已写入，重启可恢复）")
+                    }
+                    val current = _selectedSpot.value
+                    if (current != null && current.packName == layerName && current.spotId == spotId) {
+                        val src = refreshed ?: layer
+                        val idx = MapSpotKey.featureIndexBySpotId(src, spotId)
+                        val rawName = if (idx >= 0) MapSpotKey.displayNameOf(src, src.features[idx]) else current.rawSpotId
+                        val next = current.copy(
+                            rawSpotId = rawName,
+                            featureIndex = if (idx >= 0) idx else current.featureIndex,
+                        )
+                        _selectedSpot.update { sel ->
+                            if (sel != null && sel.packName == layerName && sel.spotId == spotId) next else sel
+                        }
+                        settingsRepository.saveSelectedSpot(json.encodeToString(next))
+                    }
+                    val newRev = refreshed?.mainDbMeta?.rev ?: expectRev
+                    Log.i(
+                        "XC_Append",
+                        "主库属性更新成功 layer=$layerName jonyid=$jonyid " +
+                            "field=${outcome.fieldName} value=${outcome.newValue} rev=$newRev"
+                    )
+                    onDone(true, null)
+                }
+                else -> {
+                    Log.w(
+                        "XC_Append",
+                        "主库属性更新失败 layer=$layerName jonyid=$jonyid field=$fieldId " +
+                            "code=INTERNAL reason=内部状态异常"
+                    )
+                    onDone(false, "内部状态异常（属性更新返回其他结果）")
+                }
+            }
+        }
+    }
 
     /**
      * 移除图层（r54）：配置记录与归档目录一起收。
