@@ -22,6 +22,8 @@ class FakeMainDb(
     val layers = LinkedHashMap<Long, LayerRow>()
     val fieldDefs = LinkedHashMap<Long, MutableList<FieldDefRow>>()
     val features = LinkedHashMap<Long, MutableList<FeatureRow>>()
+    /** 阶段 3：bbox 列（layerId → jonyid → [minLon,maxLon,minLat,maxLat]），V-FD-04 降级校验用。 */
+    val bboxes = LinkedHashMap<Long, MutableMap<Long, DoubleArray>>()
     val seqs = LinkedHashMap<Long, SeqRow>()
     val audits = mutableListOf<AuditEntry>()
     /** G1：dict 只读存储（dictId → 条目）。 */
@@ -56,6 +58,7 @@ class FakeMainDb(
         val layers: Map<Long, LayerRow>,
         val fieldDefs: Map<Long, List<FieldDefRow>>,
         val features: Map<Long, List<FeatureRow>>,
+        val bboxes: Map<Long, Map<Long, DoubleArray>>,
         val seqs: Map<Long, SeqRow>,
         val audits: List<AuditEntry>,
     )
@@ -82,6 +85,7 @@ class FakeMainDb(
     override fun findLayerByName(name: String): LayerRow? = layers.values.firstOrNull { it.name == name }
     override fun deleteLayer(layerId: Long) {
         layers.remove(layerId); fieldDefs.remove(layerId); features.remove(layerId); seqs.remove(layerId)
+        bboxes.remove(layerId)
     }
 
     override fun listFieldDefs(layerId: Long): List<FieldDefRow> =
@@ -100,6 +104,9 @@ class FakeMainDb(
         val list = features.getOrPut(layerId) { mutableListOf() }
         for (row in rows) {
             list += FeatureRow(fid = list.size + 1L, jonyid = row.jonyid, geom = row.geom, attrs = row.attrs)
+            if (row.bbox != null) {
+                bboxes.getOrPut(layerId) { LinkedHashMap() }[row.jonyid] = row.bbox
+            }
         }
         return rows.size
     }
@@ -118,6 +125,7 @@ class FakeMainDb(
         val idx = list.indexOfFirst { it.jonyid == jonyid }
         if (idx < 0) return false
         list.removeAt(idx)
+        bboxes[layerId]?.remove(jonyid)
         deleteCalls++
         return true
     }
@@ -178,6 +186,12 @@ class FakeMainDb(
         return nextAuditId++
     }
 
+    override fun listAudit(layerId: Long, op: String?): List<AuditEntry> =
+        audits.filter { it.layerId == layerId && (op == null || it.op == op) }
+
+    override fun readFeatureBbox(layerId: Long, jonyid: Long): DoubleArray? =
+        bboxes[layerId]?.get(jonyid)
+
     override fun rtreeAvailable(): Boolean = rtree
     override fun integrityCheck(): String = "ok"
     override fun vacuumInto(targetPath: String): Long = 0
@@ -190,6 +204,7 @@ class FakeMainDb(
             meta.toMap(), layers.toMap(),
             fieldDefs.mapValues { it.value.toList() },
             features.mapValues { it.value.toList() },
+            bboxes.mapValues { e -> e.value.mapValues { it.value.copyOf() } },
             seqs.toMap(), audits.toList(),
         )
     }
@@ -205,6 +220,7 @@ class FakeMainDb(
             layers.clear(); layers.putAll(snap.layers)
             fieldDefs.clear(); fieldDefs.putAll(snap.fieldDefs.mapValues { it.value.toMutableList() })
             features.clear(); features.putAll(snap.features.mapValues { it.value.toMutableList() })
+            bboxes.clear(); bboxes.putAll(snap.bboxes.mapValues { e -> e.value.toMutableMap() })
             seqs.clear(); seqs.putAll(snap.seqs)
             audits.clear(); audits.addAll(snap.audits)
         }

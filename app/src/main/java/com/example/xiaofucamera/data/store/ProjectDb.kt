@@ -378,6 +378,42 @@ class ProjectDb private constructor(
         return db.rawQuery("SELECT last_insert_rowid()", null).use { c -> c.moveToFirst(); c.getLong(0) }
     }
 
+    override fun listAudit(layerId: Long, op: String?): List<AuditEntry> {
+        val sql = if (op == null) {
+            "SELECT ts,op,layer_id,fid,jonyid,detail,app_version,device FROM audit WHERE layer_id=? ORDER BY audit_id"
+        } else {
+            "SELECT ts,op,layer_id,fid,jonyid,detail,app_version,device FROM audit WHERE layer_id=? AND op=? ORDER BY audit_id"
+        }
+        val args = if (op == null) arrayOf(layerId.toString()) else arrayOf(layerId.toString(), op)
+        return db.rawQuery(sql, args).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(
+                        AuditEntry(
+                            ts = c.getString(0),
+                            op = c.getString(1),
+                            layerId = if (c.isNull(2)) null else c.getLong(2),
+                            fid = if (c.isNull(3)) null else c.getLong(3),
+                            jonyid = if (c.isNull(4)) null else c.getLong(4),
+                            detail = if (c.isNull(5)) null else c.getString(5),
+                            appVersion = if (c.isNull(6)) null else c.getString(6),
+                            device = if (c.isNull(7)) null else c.getString(7),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    override fun readFeatureBbox(layerId: Long, jonyid: Long): DoubleArray? =
+        db.rawQuery(
+            "SELECT minx,maxx,miny,maxy FROM feat_$layerId WHERE jonyid=? LIMIT 1",
+            arrayOf(jonyid.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) null
+            else doubleArrayOf(c.getDouble(0), c.getDouble(1), c.getDouble(2), c.getDouble(3))
+        }
+
     override fun integrityCheck(): String =
         db.rawQuery("PRAGMA integrity_check", null).use { c ->
             if (c.moveToFirst()) c.getString(0) ?: "error" else "error"

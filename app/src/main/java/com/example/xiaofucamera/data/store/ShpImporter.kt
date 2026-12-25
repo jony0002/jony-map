@@ -106,6 +106,11 @@ class ShpImporter(
         val bboxFallback = !db.rtreeAvailable()
         val startedAt = now()
         val resumedFrom = db.getMeta(offsetKey(layerId))?.toIntOrNull() ?: 0
+        // 阶段 3 R1（Q-FD-08）：开始即落「在途」标记——层已注册但要素未全导入（含首批之前被中断）
+        // 时半成品可被识别（半成品不可采不可编，重试按本 offset 续传）；完成时清空为 ""。
+        if (db.getMeta(offsetKey(layerId)).isNullOrBlank()) {
+            db.setMeta(offsetKey(layerId), resumedFrom.toString())
+        }
         var imported = 0
         var skipped = 0
         var batchIndex = 0
@@ -180,6 +185,10 @@ class ShpImporter(
         const val DEFAULT_BATCH_SIZE = 2000
 
         fun offsetKey(layerId: Long): String = "import_offset_$layerId"
+
+        /** 阶段 3 R1：层是否为「迁移/导入半成品」（`import_offset_<lid>` 非空；完成后清为 ""）。 */
+        fun isIncomplete(db: MainDbApi, layerId: Long): Boolean =
+            !db.getMeta(offsetKey(layerId)).isNullOrBlank()
 
         /** 源要素 bbox（bbox 降级路径必填）：[minLon, maxLon, minLat, maxLat]。 */
         fun bboxOf(coordinates: List<com.example.xiaofucamera.domain.model.GeoCoordinate>): DoubleArray {

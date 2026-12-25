@@ -165,9 +165,9 @@ class MapCollectRulesTest {
         )
     }
 
-    // C-10 编辑下拉只列眼睛打开的可采 SHP 层；全关时上层提示「没有可以编辑的图层」
+    // C-10 阶段 3 R1：编辑下拉只列眼睛打开的可采主库层；旧 SHP 只读不再入列
     @Test
-    fun `C-10 编辑下拉只列眼睛打开的可采SHP层`() {
+    fun `C-10 编辑下拉只列眼睛打开的可采主库层_SHP不再入列`() {
         val visibleShp = MapLayer(
             name = "开着眼睛的SHP",
             type = LayerType.SHP,
@@ -187,26 +187,44 @@ class MapCollectRulesTest {
         val kml = MapLayer(name = "kml", type = LayerType.KML, isVisible = true)
         val geo = MapLayer(name = "geo", type = LayerType.GEOJSON, isVisible = true)
         val all = listOf(hiddenShp, hiddenEmptyShp, kml, geo, visibleShp)
-        // 只有眼睛打开的可采 SHP 进下拉（GEOJSON/KML 不列）
-        assertEquals(
-            listOf("开着眼睛的SHP"),
-            MapCollectRules.editDropdownLayers(all).map { it.name }
-        )
-        // SHP 眼睛状态存 VectorLayerPrefs（按层名）——经 isVisibleOf 注入：
-        // 5 个 SHP 全部眼睛关闭 → 空列表（上层据此提示「没有可以编辑的图层」）
+        // 阶段 3 R1（Q-FD-04/FD-D03）：旧 SHP 只读过渡窗——眼睛打开、要素非空也不再进编辑下拉
+        assertTrue(MapCollectRules.editDropdownLayers(all).isEmpty())
+        // SHP 眼睛状态存 VectorLayerPrefs（按层名）——经 isVisibleOf 注入：旧 SHP 不入列
         val prefsOf = mapOf(
             "开着眼睛的SHP" to com.example.xiaofucamera.data.spot.VectorLayerPrefs.Flags(visible = true)
         )
         val withPrefs = listOf(visibleShp, hiddenShp, hiddenEmptyShp)
-        assertEquals(
-            listOf("开着眼睛的SHP"),
+        assertTrue(
             MapCollectRules.editDropdownLayers(withPrefs) { prefsOf[it.name]?.visible ?: false }
-                .map { it.name }
+                .isEmpty()
         )
         // 全关 → 空列表
         assertTrue(
             MapCollectRules.editDropdownLayers(withPrefs) { false }.isEmpty()
         )
         assertEquals("没有可以编辑的图层", MapCollectRules.NO_EDITABLE_LAYER_HINT)
+        // 唯一进下拉的来源是主库层：眼睛打开且可采才列出
+        val mainLayer = MapLayer(
+            id = "maindb:1",
+            name = "主库可采",
+            type = LayerType.MAIN_DB,
+            isVisible = true,
+            mainDbMeta = com.example.xiaofucamera.domain.model.MainDbLayerMeta(
+                layerId = 1,
+                geomType = "POLYGON",
+                srid = 4490,
+                nameField = null,
+                featureCount = 3,
+                collectable = true,
+                blockReason = null,
+            ),
+        )
+        assertEquals(
+            listOf("主库可采"),
+            MapCollectRules.editDropdownLayers(all + mainLayer).map { it.name }
+        )
+        assertTrue(
+            MapCollectRules.editDropdownLayers(listOf(mainLayer.copy(isVisible = false))).isEmpty()
+        )
     }
 }

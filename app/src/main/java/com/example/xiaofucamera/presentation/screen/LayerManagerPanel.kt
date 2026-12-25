@@ -119,6 +119,11 @@ fun LayerManagerPanel(
     /** KML/任务包层的定位（有 bbox 时生效）。 */
     onFlyToLegacyLayer: (MapLayer) -> Unit = {},
     /**
+     * 阶段 3 R1（Q-FD-10）：逐层手迁旧 SHP → 工程主库（预检/V-FD/归档三段式在迁移器内）。
+     * 回调 ok=false 时 msg 为拒绝/失败原因（原样提示，不改写）。
+     */
+    onMigrateShpLayer: (MapLayer, (Boolean, String?) -> Unit) -> Unit = { _, cb -> cb(false, "不支持迁移") },
+    /**
      * r54b 标注设置：打开底部弹层（显示开关 + 段数字段 + 样式 + 比例档位）。
      *
      * **这里是标注的唯一入口**。r53 的「标注：开/关」菜单项已删除——同一个
@@ -194,6 +199,11 @@ fun LayerManagerPanel(
     // 批复三：重命名对话框 / 重命名锁定提示
     var renameTarget by remember { mutableStateOf<RenameTarget?>(null) }
     var renameLockHint by remember { mutableStateOf<String?>(null) }
+    // 阶段 3 R1（Q-FD-10）：旧 SHP 逐层手迁确认框（非空即弹）
+    var migrateTarget by remember { mutableStateOf<MapLayer?>(null) }
+    // 迁移进行中（防重复点；VM 侧 vectorWorkBusy 同步置位）
+    var migrating by remember { mutableStateOf(false) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
 
     val spotFlags = vectorLayers.associate {
         it.layerName to (vectorLayerPrefs[it.layerName] ?: VectorLayerPrefs.Flags())
@@ -236,7 +246,10 @@ fun LayerManagerPanel(
                     modifier = Modifier.weight(1f)
                 )
                 if (vectorWorkBusy) {
-                    Text("恢复中…", color = onSurfaceVariant, fontSize = 10.sp)
+                    Text(
+                        if (migrating) "迁移中…" else "恢复中…",
+                        color = onSurfaceVariant, fontSize = 10.sp
+                    )
                 }
             }
 
@@ -331,7 +344,9 @@ fun LayerManagerPanel(
                             )
                         }
                         orderedLegacy.forEach { layer ->
-                            // 块2a-3：SHP 层（新建/导入）行——元数据来自扫描 shpMeta，渲染/选中仍走运行时图层偏好
+                            // 块2a-3：SHP 层行——元数据来自扫描 shpMeta，渲染/选中仍走运行时图层偏好。
+                            // 阶段 3 R1（Q-FD-04/FD-D03）：旧 SHP 只读过渡窗——可查看、可定位、
+                            // 可逐层手迁入主库；重命名/改 ID 字段/移除入口已撤（写侧一律拒）。
                             if (layer.type == LayerType.SHP) {
                                 val meta = layer.shpMeta
                                 val rt = vectorLayers.firstOrNull {
@@ -352,6 +367,7 @@ fun LayerManagerPanel(
                                     onToggleChecked = {
                                         onVectorLayerSelectableChange(layer.name, !flags.selectable)
                                     },
+                                    trailingHint = "只读",
                                     menu = buildList {
                                         // 12-22 拍板修订：图层管理行菜单不再放「采集」入口——
                                         // 编辑目标层统一走 MapZone 式下拉选层（采集钮/底栏/面板图层行）
@@ -363,11 +379,7 @@ fun LayerManagerPanel(
                                                     add("要素总数" to "$featureCount")
                                                     val crsLabel = meta?.crsLabel?.takeIf { it.isNotBlank() }
                                                     if (crsLabel != null) add("坐标系" to crsLabel)
-                                                    add("状态" to when {
-                                                        featureCount == 0 -> "空层（块3手绘开放）"
-                                                        meta?.collectable == true -> "可采集（2a-3 只读展示，块3 写回开放）"
-                                                        else -> "只读：${meta?.blockReason ?: "不可采集"}"
-                                                    })
+                                                    add("状态" to "旧 SHP 只读（可迁入主库）")
                                                     add(
                                                         "图斑 ID 字段" to (rt?.idField?.ifBlank { null }
                                                             ?: meta?.nameField ?: "未设置")
@@ -376,46 +388,11 @@ fun LayerManagerPanel(
                                             )
                                         })
                                         if (rt != null) {
-                                            add(LayerMenuItem(
-                                                label = com.example.xiaofucamera.core.IdFieldLockRules.entryLabel(
-                                                    photoCountOf(layer.name)
-                                                ),
-                                                enabled = com.example.xiaofucamera.core.IdFieldLockRules.entryEnabled(
-                                                    photoCountOf(layer.name)
-                                                )
-                                            ) {
-                                                val photos = photoCountOf(layer.name)
-                                                if (com.example.xiaofucamera.core.IdFieldLockRules.isLocked(photos)) {
-                                                    idFieldLockHint =
-                                                        com.example.xiaofucamera.core.IdFieldLockRules
-                                                            .lockedMessage(photos)
-                                                } else {
-                                                    onVectorLayerFieldClick(rt)
-                                                }
-                                            })
                                             add(LayerMenuItem("定位") { onFlyToLayer(rt) })
                                         }
-                                        add(LayerMenuItem(
-                                            label = com.example.xiaofucamera.core.LayerRenameRules
-                                                .entryLabel(photoCountOf(layer.name)),
-                                            enabled = com.example.xiaofucamera.core.LayerRenameRules
-                                                .entryEnabled(photoCountOf(layer.name))
-                                        ) {
-                                            val photos = photoCountOf(layer.name)
-                                            if (com.example.xiaofucamera.core.LayerRenameRules.isLocked(photos)) {
-                                                renameLockHint = com.example.xiaofucamera.core.LayerRenameRules
-                                                    .lockedMessage(photos)
-                                            } else {
-                                                renameTarget = RenameTarget(
-                                                    current = layer.name,
-                                                    existing = layers.map { it.name } +
-                                                        vectorLayers.map { it.layerName },
-                                                    onConfirm = { onLayerRename(layer, it) },
-                                                )
-                                            }
-                                        })
-                                        add(LayerMenuItem("移除图层", destructive = true) {
-                                            onLayerRemove(layer)
+                                        // 阶段 3 R1（Q-FD-10）：逐层手迁，不做一键全迁
+                                        add(LayerMenuItem("迁入主库") {
+                                            if (!migrating) migrateTarget = layer
                                         })
                                     }
                                 )
@@ -433,6 +410,15 @@ fun LayerManagerPanel(
                                 onToggleChecked = {
                                     onVectorLayerSelectableChange(layer.name, !legacyFlags.selectable)
                                 },
+                                // 阶段 3 R1（Q-FD-08）：主库半成品层（迁移/导入未完成）行内提示
+                                trailingHint = when {
+                                    layer.type != LayerType.MAIN_DB -> null
+                                    layer.mainDbMeta?.collectable != false -> null
+                                    layer.mainDbMeta?.blockReason ==
+                                        com.example.xiaofucamera.core.MapCollectRules.HINT_MAINDB_INCOMPLETE ->
+                                        "迁移未完成"
+                                    else -> "只读"
+                                },
                                 menu = buildList {
                                     // 12-22 拍板修订：行菜单不放「采集」——编辑入口统一走下拉选层
                                     //（GeoJSON 恒可采的判定口径保留在 MapCollectRules.isCollectable）
@@ -444,6 +430,14 @@ fun LayerManagerPanel(
                                                 add("要素总数" to "${com.example.xiaofucamera.core.MapCollectRules.featureCountOf(layer)}")
                                                 if (layer.type == LayerType.SHP && layer.features.isEmpty()) {
                                                     add("状态" to "空层（块3手绘开放）")
+                                                }
+                                                if (layer.type == LayerType.MAIN_DB) {
+                                                    val m = layer.mainDbMeta
+                                                    add("状态" to when {
+                                                        m == null -> "不可采集"
+                                                        m.collectable -> "可采集"
+                                                        else -> "只读：${m.blockReason ?: "不可采集"}"
+                                                    })
                                                 }
                                                 add("图斑 ID 字段" to (layer.idField ?: "未设置"))
                                                 val attrCount = com.example.xiaofucamera.core.KmlSpotIdResolver
@@ -721,6 +715,65 @@ fun LayerManagerPanel(
                 },
                 dismissButton = {
                     TextButton(onClick = { renameTarget = null }) { Text("取消", fontSize = 13.sp) }
+                }
+            )
+        }
+
+        // 阶段 3 R1（Q-FD-10/Q-FD-14）：旧 SHP 逐层手迁确认框——把校验/归档/删源三件事说清
+        val migrate = migrateTarget
+        if (migrate != null) {
+            AlertDialog(
+                onDismissRequest = { if (!migrating) migrateTarget = null },
+                title = { Text("迁入工程主库", fontSize = 15.sp) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "将旧 SHP 图层「${migrate.name}」迁入工程主库：",
+                            fontSize = 12.sp,
+                            color = onSurface
+                        )
+                        Text(
+                            "1. 预检通过后逐批导入主库（中断可续传，半成品不可采不可编）；\n" +
+                                "2. 校验全过后把 data/${migrate.name}/ 归档到 " +
+                                "JonyMap/archive/shp/${migrate.name}_<时间戳>/ 并写 manifest，" +
+                                "源/归档逐个 md5 一致才删源目录；\n" +
+                                "3. 任一步失败：保留源与已复制归档，不删数据；\n" +
+                                "4. 照片目录（DCIM/JonyMap/${migrate.name}/）不动。",
+                            fontSize = 11.sp,
+                            color = onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !migrating,
+                        onClick = {
+                            val target = migrateTarget
+                            migrateTarget = null
+                            if (target != null) {
+                                migrating = true
+                                onMigrateShpLayer(target) { ok, msg ->
+                                    migrating = false
+                                    val text = if (ok) {
+                                        "已迁入工程主库「${target.name}」"
+                                    } else {
+                                        "未迁入：${msg ?: "未知原因"}"
+                                    }
+                                    android.widget.Toast.makeText(
+                                        appContext,
+                                        text,
+                                        if (ok) android.widget.Toast.LENGTH_SHORT
+                                        else android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    ) { Text("开始迁移", fontSize = 13.sp) }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { if (!migrating) migrateTarget = null }
+                    ) { Text("取消", fontSize = 13.sp) }
                 }
             )
         }

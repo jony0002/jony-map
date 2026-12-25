@@ -144,18 +144,19 @@ class MainDbBridgeIdentityTest {
     }
 
     @Test
-    fun `T-P2-40 加载防呆与迁移顺序保持_flag 关或库不存在不造库`() {
+    fun `T-P2-40 加载防呆与迁移顺序保持_flag 已退役且库不存在不造库`() {
         val body = bridgeSource.substringAfter("fun loadMainDbLayers(")
             .substringBefore("fun loadMainDbLayer(")
-        assertTrue(body.contains("if (!flagEnabled(context)) return emptyList()"))
+        // 阶段 3 R1（Q-FD-04）：flag 已删除——加载链与整个桥不得再出现 flagEnabled
+        assertFalse("flag 已退役（Q-FD-04）", bridgeSource.contains("flagEnabled"))
         assertTrue(
             "防呆（库文件不存在→空表，不走 openMainDb 造库）必须保留",
             body.contains("if (dbFile == null || !dbFile.isFile) return emptyList()"),
         )
         assertTrue("迁移必须在防呆之前", body.indexOf("migrateFallbackDbIfNeeded") < body.indexOf("if (dbFile == null"))
-        // 单层重读同样 flag 关 / 库不存在 → null（不造库）
+        // 单层重读同样库不存在 → null（不造库），且无 flag 门
         val single = bridgeSource.substringAfter("fun loadMainDbLayer(").substringBefore("fun buildMapLayer(")
-        assertTrue(single.contains("if (!flagEnabled(context)) return null"))
+        assertFalse(single.contains("flagEnabled"))
         assertTrue(single.contains("if (dbFile == null || !dbFile.isFile) return null"))
         assertTrue(single.contains("db.findLayerByName(layerName) ?: return null"))
     }

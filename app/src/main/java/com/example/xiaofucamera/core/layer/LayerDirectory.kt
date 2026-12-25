@@ -20,6 +20,9 @@ object LayerDirectory {
     const val PROJECT_FOLDER = "JonyMap"
     const val DATA_FOLDER = "data"
     const val EXPORT_FOLDER = "export"
+    /** 阶段 3 R1（Q-FD-09/Q-FD-14）：迁移归档根 `JonyMap/archive/shp/<层>_<时间戳>/`。 */
+    const val ARCHIVE_FOLDER = "archive"
+    const val ARCHIVE_SHP_FOLDER = "shp"
     const val CACHE_LAYERS_FOLDER = "layers"
     const val LOGS_FOLDER = "logs"
 
@@ -31,6 +34,10 @@ object LayerDirectory {
     fun dataRoot(publicRoot: File): File = File(projectRoot(publicRoot), DATA_FOLDER)
 
     fun exportRoot(publicRoot: File): File = File(projectRoot(publicRoot), EXPORT_FOLDER)
+
+    /** 归档根（公共根形态）：`{publicRoot}/JonyMap/archive/shp`。 */
+    fun archiveShpRoot(publicRoot: File): File =
+        File(File(projectRoot(publicRoot), ARCHIVE_FOLDER), ARCHIVE_SHP_FOLDER)
 
     fun cacheLayersRoot(cacheDir: File): File = File(cacheDir, CACHE_LAYERS_FOLDER)
 

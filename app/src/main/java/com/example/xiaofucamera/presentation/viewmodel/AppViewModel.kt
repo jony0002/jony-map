@@ -251,21 +251,11 @@ class AppViewModel @Inject constructor(
     }
 
     /**
-     * 主库导入 flag（1.1.0 主库阶段 1，拍板 §2.26：**默认关闭**，仅实验入口开启；
-     * 关 flag 即回纯 SHP 双轨，真机验证通过再议默认开）。
+     * 阶段 3 R1（Q-FD-04）：`feature_main_db_import` 实验 flag 已退役——主库是唯一导入/新建路径。
      */
-    private val _mainDbImportFlag = MutableStateFlow(
-        com.example.xiaofucamera.data.store.MainDbBridge.flagEnabled(appContext)
-    )
-    val mainDbImportFlag: StateFlow<Boolean> = _mainDbImportFlag.asStateFlow()
-
-    fun setMainDbImportFlag(enabled: Boolean) {
-        com.example.xiaofucamera.data.store.MainDbBridge.setFlag(appContext, enabled)
-        _mainDbImportFlag.value = enabled
-    }
 
     /**
-     * SHP → 主库导入（实验入口，flag 开时暴露；[ShpImporter] 分批事务/续传/汇总 audit）。
+     * SHP → 主库导入（唯一导入路径，Q-FD-04/FD-D02；[ShpImporter] 分批事务/续传/汇总 audit）。
      * 源经 SAF 复制到临时目录（[SafShpCopier] 复用），导入后删除临时副本——
      * "源 SHP 不复制进工程目录"拍板口径：工程目录只见 `<工程名>.db`。
      */
@@ -3420,108 +3410,23 @@ class AppViewModel @Inject constructor(
         points: List<GeoCoordinate>,
         onResult: (AppendFeatureResult) -> Unit,
     ) {
-        // 阶段 2（P2-01 / 钉死②）：主库层按 type 分流 → MainDbFeatureEditor（SQLite 单事务）；
-        // SHP 分支以下一行不动（ShpLayerAppender/Deleter 双轨保留）。
+        // 阶段 2（P2-01 / 钉死②）：主库层按 type 分流 → MainDbFeatureEditor（SQLite 单事务）。
         if (layer.type == LayerType.MAIN_DB) {
             appendFeatureToMainDb(layer, type, points, onResult)
             return
         }
-        val path = layer.filePath
-        val dirName = path?.let { File(it).parentFile?.name }
-        if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
-            onResult(AppendFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "图层文件路径缺失（只读）"))
-            return
-        }
-        viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching {
-                    // d012：dataRoot 走 ShpDataRoot 双轨（A11+ 无 MANAGE 落私有 layers/）
-                    val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext)
-                    ShpLayerAppender(dataRoot).append(dirName, type, points)
-                }.getOrElse { e ->
-                    ShpLayerAppender.Outcome.Rejected(
-                        EditGeometry(
-                            EditGeometryCode.IO_ERROR,
-                            "写入失败：${e.message ?: e.javaClass.simpleName}"
-                        )
-                    )
-                }
-            }
-            when (outcome) {
-                is ShpLayerAppender.Outcome.Rejected -> {
-                    android.util.Log.w(
-                        "XC_Append",
-                        "追加失败 layer=${layer.name} code=${outcome.error.code} reason=${outcome.error.message}"
-                    )
-                    onResult(AppendFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
-                }
-                is ShpLayerAppender.Outcome.Appended -> {
-                    // 写后重建内存层：几何/属性从磁盘回读（追加在末尾，旧要素下标不变，选中关系不失效）
-                    val rebuilt = vectorWorkMutex.withLock {
-                        _vectorWorkBusy.update { true }
-                        try {
-                            withContext(Dispatchers.IO) {
-                                val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
-                                    File(path),
-                                    layer.shpMeta?.nameField ?: layer.idField,
-                                )
-                                if (built.layerName == layer.name) built else VectorSpotLayer(
-                                    layerName = layer.name,
-                                    sourceName = built.sourceName,
-                                    idField = built.idField,
-                                    spotIds = built.spotIds,
-                                    rawSpotIds = built.rawSpotIds,
-                                    store = built.store,
-                                    dbfEncoding = built.dbfEncoding,
-                                )
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.w(
-                                "XC_Append",
-                                "追加后重建内存层失败「${layer.name}」：${e.message}（磁盘已写入，重启可恢复）"
-                            )
-                            null
-                        } finally {
-                            _vectorWorkBusy.update { false }
-                        }
-                    }
-                    if (rebuilt != null) {
-                        val existing = spotRepository.vectorLayers.value.firstOrNull {
-                            it.layerName == layer.name || it.store.shpPath == path
-                        }
-                        runCatching {
-                            if (existing != null && existing.layerName != rebuilt.layerName) {
-                                spotRepository.removeVectorLayer(existing.layerName)
-                            }
-                            spotRepository.importVectorLayer(rebuilt)
-                        }.onFailure {
-                            android.util.Log.w("XC_Append", "追加后替换运行时图层失败：${it.message}")
-                        }
-                    }
-                    // featureCount+1 + 保存（同层走统一入口；目录集合未变 → 显式失效缓存）
-                    val updated = _mapLayers.value.map { l ->
-                        if (l.id == layer.id && l.shpMeta != null) {
-                            l.copy(shpMeta = l.shpMeta.copy(featureCount = outcome.featureCount))
-                        } else {
-                            l
-                        }
-                    }
-                    updateMapLayers(updated)
-                    withContext(Dispatchers.IO) {
-                        runCatching { layerCacheManager().invalidateLayer(outcome.dirName) }
-                            .onFailure {
-                                android.util.Log.w("XC_Append", "追加后缓存失效失败：${it.message}")
-                            }
-                    }
-                    android.util.Log.i(
-                        "XC_Append",
-                        "追加后刷新 layer=${layer.name} featureCount=${outcome.featureCount} " +
-                            "name=${outcome.nameValue} rebuilt=${rebuilt != null}"
-                    )
-                    onResult(AppendFeatureResult.Appended(outcome.featureCount, outcome.nameValue))
-                }
-            }
-        }
+        // 阶段 3 R1（Q-FD-04/05 / FD-D03）：旧 SHP 只读过渡窗（可看可迁不可写）——
+        // 追加一律拒绝，不触碰任何文件（后备防线，不只靠 UI 隐藏）。
+        android.util.Log.w(
+            "XC_Append",
+            "旧 SHP 图层只读，拒绝追加 layer=${layer.name} 原因=旧 SHP 图层只读（请先迁入主库）"
+        )
+        onResult(
+            AppendFeatureResult.Rejected(
+                EditGeometryCode.NOT_COLLECTABLE.name,
+                "旧 SHP 图层只读（请先迁入主库）"
+            )
+        )
     }
 
     /**
@@ -3539,106 +3444,22 @@ class AppViewModel @Inject constructor(
         selection: SelectedSpot,
         onResult: (DeleteFeatureResult) -> Unit,
     ) {
-        // 阶段 2（P2-10）：主库层按 JONYID 删（SelectedSpot 带 layerId+jonyid，不靠层名反查）；
-        // SHP 分支以下一行不动。
+        // 阶段 2（P2-10）：主库层按 JONYID 删（SelectedSpot 带 layerId+jonyid，不靠层名反查）。
         if (layer.type == LayerType.MAIN_DB) {
             deleteFeatureFromMainDb(layer, selection, onResult)
             return
         }
-        val path = layer.filePath
-        val dirName = path?.let { File(it).parentFile?.name }
-        if (path.isNullOrBlank() || dirName.isNullOrBlank()) {
-            onResult(DeleteFeatureResult.Rejected(EditGeometryCode.NOT_COLLECTABLE.name, "图层文件路径缺失（只读）"))
-            return
-        }
-        viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching {
-                    // d012：dataRoot 走 ShpDataRoot 双轨（A11+ 无 MANAGE 落私有 layers/）
-                    val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(appContext)
-                    ShpLayerDeleter(dataRoot).delete(dirName, featureIndex)
-                }.getOrElse { e ->
-                    ShpLayerDeleter.Outcome.Rejected(
-                        EditGeometry(
-                            EditGeometryCode.IO_ERROR,
-                            "删除失败：${e.message ?: e.javaClass.simpleName}"
-                        )
-                    )
-                }
-            }
-            when (outcome) {
-                is ShpLayerDeleter.Outcome.Rejected -> {
-                    android.util.Log.w(
-                        "XC_Append",
-                        "删除失败 layer=${layer.name} index=$featureIndex code=${outcome.error.code} reason=${outcome.error.message}"
-                    )
-                    onResult(DeleteFeatureResult.Rejected(outcome.error.code.name, outcome.error.message))
-                }
-                is ShpLayerDeleter.Outcome.Deleted -> {
-                    val rebuilt = vectorWorkMutex.withLock {
-                        _vectorWorkBusy.update { true }
-                        try {
-                            withContext(Dispatchers.IO) {
-                                val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
-                                    File(path),
-                                    layer.shpMeta?.nameField ?: layer.idField,
-                                )
-                                if (built.layerName == layer.name) built else VectorSpotLayer(
-                                    layerName = layer.name,
-                                    sourceName = built.sourceName,
-                                    idField = built.idField,
-                                    spotIds = built.spotIds,
-                                    rawSpotIds = built.rawSpotIds,
-                                    store = built.store,
-                                    dbfEncoding = built.dbfEncoding,
-                                )
-                            }
-                        } catch (e: Exception) {
-                            android.util.Log.w(
-                                "XC_Append",
-                                "删除后重建内存层失败「${layer.name}」：${e.message}（磁盘已写入，重启可恢复）"
-                            )
-                            null
-                        } finally {
-                            _vectorWorkBusy.update { false }
-                        }
-                    }
-                    if (rebuilt != null) {
-                        val existing = spotRepository.vectorLayers.value.firstOrNull {
-                            it.layerName == layer.name || it.store.shpPath == path
-                        }
-                        runCatching {
-                            if (existing != null && existing.layerName != rebuilt.layerName) {
-                                spotRepository.removeVectorLayer(existing.layerName)
-                            }
-                            spotRepository.importVectorLayer(rebuilt)
-                        }.onFailure {
-                            android.util.Log.w("XC_Append", "删除后替换运行时图层失败：${it.message}")
-                        }
-                    }
-                    val updated = _mapLayers.value.map { l ->
-                        if (l.id == layer.id && l.shpMeta != null) {
-                            l.copy(shpMeta = l.shpMeta.copy(featureCount = outcome.featureCount))
-                        } else {
-                            l
-                        }
-                    }
-                    updateMapLayers(updated)
-                    withContext(Dispatchers.IO) {
-                        runCatching { layerCacheManager().invalidateLayer(outcome.dirName) }
-                            .onFailure {
-                                android.util.Log.w("XC_Append", "删除后缓存失效失败：${it.message}")
-                            }
-                    }
-                    android.util.Log.i(
-                        "XC_Append",
-                        "删除后刷新 layer=${layer.name} deleted=${outcome.deletedIndex} " +
-                            "featureCount=${outcome.featureCount} rebuilt=${rebuilt != null}"
-                    )
-                    onResult(DeleteFeatureResult.Deleted(outcome.featureCount))
-                }
-            }
-        }
+        // 阶段 3 R1（Q-FD-04/05 / FD-D03）：旧 SHP 只读过渡窗——删除一律拒绝，不触碰任何文件。
+        android.util.Log.w(
+            "XC_Append",
+            "旧 SHP 图层只读，拒绝删除 layer=${layer.name} index=$featureIndex 原因=旧 SHP 图层只读（请先迁入主库）"
+        )
+        onResult(
+            DeleteFeatureResult.Rejected(
+                EditGeometryCode.NOT_COLLECTABLE.name,
+                "旧 SHP 图层只读（请先迁入主库）"
+            )
+        )
     }
 
     /**
@@ -3844,6 +3665,9 @@ class AppViewModel @Inject constructor(
                             feature = feature,
                             rev = rev,
                             dictProvider = { id -> db.listDict(id).map { it.label } },
+                            incomplete = com.example.xiaofucamera.data.store.ShpImporter.isIncomplete(
+                                db, layer.layerId
+                            ),
                         )
                     } finally {
                         runCatching { db.close() }
@@ -3989,6 +3813,11 @@ class AppViewModel @Inject constructor(
             Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止移除图层")
             return
         }
+        // 阶段 3 R1（Q-FD-05 甲）：旧 SHP 层迁移前禁止删层（不删 data/<层>/，保归档映射与证据链）
+        if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP) {
+            Log.w("XC_MapLayer", "旧 SHP 图层「${layer.name}」只读，禁止移除图层（请先迁入主库）")
+            return
+        }
         val remaining = mapLayers.value.filterNot { it.id == layer.id }
         _mapLayers.update { remaining }
         reconcileMapSelection()
@@ -4027,6 +3856,143 @@ class AppViewModel @Inject constructor(
             LayerRemovalRules.notice(archive, LayerRemovalRules.Disposition.ABSENT)?.let { message ->
                 android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG)
                     .show()
+            }
+        }
+    }
+
+    /**
+     * 阶段 3 R1（Q-FD-01 / FD-D01）：新建 = 注册主库空层（不再建 SHP 六件 / 不再落 data/<层>/）。
+     * 校验沿用 [LayerFieldRules.prepareDraft]（异常 message 可直接展示）；成功后重载图层。
+     */
+    fun createMainDbLayer(
+        draft: com.example.xiaofucamera.core.layer.LayerDraft,
+        onDone: (String) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                _vectorWorkBusy.update { true }
+                try {
+                    val created = withContext(Dispatchers.IO) {
+                        com.example.xiaofucamera.data.store.MainDbBridge.createEmptyLayer(appContext, draft)
+                    }
+                    android.util.Log.i(
+                        com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                        "新建主库空层「${created.name}」：layerId=${created.layerId} geom=${created.geomType} " +
+                            "fields=${created.fieldCount}"
+                    )
+                    loadMapLayers()
+                    onDone(created.name)
+                } catch (failure: Exception) {
+                    reportFailure("createMainDbLayer", failure)
+                    onError(failure.message ?: "新建主库图层失败")
+                } finally {
+                    _vectorWorkBusy.update { false }
+                }
+            }
+        }
+    }
+
+    /**
+     * 阶段 3 R1（Q-FD-05~16）：旧 SHP 层逐层一次性迁入主库。
+     *
+     * 编排（预检 → 导入 → V-FD 校验 → 归档三段式 → 删源）在 [ShpToMainDbMigrator]；
+     * 本方法只负责串行（`vectorWorkMutex` + `vectorWorkBusy`）与成功后的内存/磁盘同步：
+     * 移除旧 SHP 运行时层 + manifest/prefs 记忆 + `map_layers.json` 条目 + 缓存 `invalidateLayer`，
+     * 最后 `loadMapLayers()` 重载（主库层以同名 MAIN_DB 出现）。照片目录 `DCIM/JonyMap/<层>/` 不动。
+     *
+     * 失败：不删源、不归档；主库半成品层保留（`import_offset` 可续传），重载图层使半成品状态上屏
+     * （半成品不可采不可编，UI 提示「迁移未完成，可重试」）。
+     */
+    fun migrateShpLayerToMainDb(
+        layer: MapLayer,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        if (layer.type != LayerType.SHP || layer.filePath.isNullOrBlank()) {
+            onDone(false, "仅旧 SHP 图层支持迁入主库")
+            return
+        }
+        val shpPath = layer.filePath
+        val sourceDir = File(shpPath).parentFile
+        if (sourceDir == null) {
+            onDone(false, "源图层目录缺失（只读）")
+            return
+        }
+        viewModelScope.launch {
+            vectorWorkMutex.withLock {
+                _vectorWorkBusy.update { true }
+                try {
+                    val outcome = withContext(Dispatchers.IO) {
+                        val db = com.example.xiaofucamera.data.store.MainDbBridge.openMainDb(appContext)
+                        try {
+                            com.example.xiaofucamera.data.store.ShpToMainDbMigrator(
+                                db = db,
+                                appVersion = appVersionName(),
+                                device = android.os.Build.MODEL ?: "unknown",
+                            ).migrate(layer.name, sourceDir)
+                        } finally {
+                            runCatching { db.close() }
+                        }
+                    }
+                    when (outcome) {
+                        is com.example.xiaofucamera.data.store.ShpToMainDbMigrator.Outcome.Rejected -> {
+                            android.util.Log.w(
+                                com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                                "迁移预检拒绝「${layer.name}」：${outcome.reason}"
+                            )
+                            onDone(false, outcome.reason)
+                        }
+                        is com.example.xiaofucamera.data.store.ShpToMainDbMigrator.Outcome.Failed -> {
+                            android.util.Log.w(
+                                com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                                "迁移失败「${layer.name}」：${outcome.reason}（layerId=${outcome.layerId} " +
+                                    "halfComplete=${outcome.halfComplete}）"
+                            )
+                            // 半成品层/原 SHP 层状态可能已变（如半成品层签入库），刷新列表让 UI 显示真实状态
+                            loadMapLayers()
+                            onDone(false, outcome.reason)
+                        }
+                        is com.example.xiaofucamera.data.store.ShpToMainDbMigrator.Outcome.Migrated -> {
+                            val dirName = sourceDir.name
+                            withContext(Dispatchers.IO) {
+                                runCatching { layerCacheManager().invalidateLayer(dirName) }
+                                    .onFailure { Log.w("XC_MapLayer", "迁移后缓存失效失败：${it.message}") }
+                            }
+                            // 运行时 SHP 层 / 清单 / 偏好 / 字段记忆清理（旧层不再出现，重启不复活）
+                            val rt = vectorLayers.value.firstOrNull {
+                                it.layerName == layer.name ||
+                                    (it.store.shpPath != null && it.store.shpPath == shpPath)
+                            }
+                            if (rt != null) {
+                                runCatching { spotRepository.removeVectorLayer(rt.layerName) }
+                                    .onFailure { Log.w("XC_MapLayer", "迁移后移除运行时 SHP 层失败：${it.message}") }
+                                vectorLayerManifest.remove(rt.layerName)
+                            }
+                            vectorLayerPrefs.remove(layer.name)
+                            spotIdFieldMemory.get(layer.name)?.let { spotIdFieldMemory.remove(layer.name) }
+                            val remaining = _mapLayers.value.filterNot { it.id == layer.id }
+                            _mapLayers.update { remaining }
+                            runCatching {
+                                mapLayerRepository.saveLayers(
+                                    com.example.xiaofucamera.core.layer.LayerRegistry.persistable(remaining)
+                                )
+                            }.onFailure { reportFailure("migrateShpLayer", it) }
+                            loadMapLayers()
+                            android.util.Log.i(
+                                com.example.xiaofucamera.data.store.MainDbBridge.TAG,
+                                "迁移完成「${layer.name}」：layerId=${outcome.layerId} " +
+                                    "imported=${outcome.importedCount} featureCount=${outcome.featureCount} " +
+                                    "archive=${outcome.archiveDir.absolutePath}"
+                            )
+                            onDone(true, null)
+                        }
+                    }
+                } catch (failure: Exception) {
+                    reportFailure("migrateShpLayerToMainDb", failure)
+                    onDone(false, failure.message ?: "迁入主库失败")
+                } finally {
+                    _vectorWorkBusy.update { false }
+                }
             }
         }
     }
@@ -4108,6 +4074,11 @@ class AppViewModel @Inject constructor(
             Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止改 ID 字段")
             return
         }
+        // 阶段 3 R1：旧 SHP 只读过渡窗，改 ID 字段禁用（先迁主库）
+        if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP) {
+            Log.w("XC_MapLayer", "旧 SHP 图层「${layer.name}」只读，禁止改 ID 字段（请先迁入主库）")
+            return
+        }
         val updated = mapLayers.value.map {
             if (it.id == layer.id) it.copy(idField = field) else it
         }
@@ -4126,6 +4097,11 @@ class AppViewModel @Inject constructor(
         // 阶段 2（P2-05）：主库层只读，重命名禁用（层名在库 layer.name，改内存会与库分叉）
         if (layer.type == LayerType.MAIN_DB) {
             Log.w("XC_MapLayer", "主库层「${layer.name}」只读，禁止重命名")
+            return
+        }
+        // 阶段 3 R1（Q-FD-05 甲）：旧 SHP 迁移前禁止改名（保归档映射/层名证据链；先迁主库）
+        if (layer.type == com.example.xiaofucamera.domain.model.LayerType.SHP) {
+            Log.w("XC_MapLayer", "旧 SHP 图层「${layer.name}」只读，禁止重命名（请先迁入主库）")
             return
         }
         val name = com.example.xiaofucamera.core.LayerRenameRules.sanitize(newName)
@@ -4307,10 +4283,10 @@ class AppViewModel @Inject constructor(
                 // r56b：v1 旧文件读出来是内联 Map，这里补一次列式化（v2 读出来已经是列式，
                 // columnizeAll 幂等直接原样返回）。内存口径因此与 v2 文件一致。
                 .onSuccess { layers ->
-                    // 主库层（1.1.0 阶段1 工单 §1 接入点）：flag 开时从工程主库读层，
+                    // 主库层（阶段 3 R1：导入/新建唯一路径，flag 已退役）：从工程主库读层，
                     // 追加进渲染链（走既有 MapLayer.features 提取）。只进内存 `_mapLayers`、
                     // **不写 map_layers.json**（saveLayers 已在上面完成）——库即真相，与 SHP
-                    // 层"文件即真相"分轨。flag 关 / 库不存在 / 打开失败 = 空追加，零行为变化。
+                    // 层"文件即真相"分轨。库不存在 / 打开失败 = 空追加。
                     val mainDbLayers = runCatching {
                         withContext(Dispatchers.IO) {
                             com.example.xiaofucamera.data.store.MainDbBridge

@@ -35,7 +35,7 @@ object MainDbAttrRules {
     fun toLayerFieldDef(row: FieldDefRow, dictLabels: List<String>?): LayerFieldDef? {
         val type = LayerFieldType.fromName(row.type) ?: return null
         return LayerFieldDef(
-            displayName = row.name,
+            displayName = row.alias?.takeIf { it.isNotBlank() } ?: row.name,
             type = type,
             length = row.length ?: type.defaultLength,
             decimals = type.defaultDecimals,
@@ -100,8 +100,11 @@ object MainDbAttrRules {
         feature: FeatureRow,
         rev: Long,
         dictProvider: (Long) -> List<String>,
+        /** 阶段 3 R1（Q-FD-08）：迁移半成品层（`import_offset_<lid>` 非空）不可编，blockReason 给提示。 */
+        incomplete: Boolean = false,
     ): MainDbAttrEditModel {
-        val block = MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)
+        val baseBlock = MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)
+        val block = baseBlock ?: if (incomplete) MapCollectRules.HINT_MAINDB_INCOMPLETE else null
         val layerEditable = block == null
         val fields = defs.map { row ->
             val type = LayerFieldType.fromName(row.type)

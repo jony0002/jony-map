@@ -109,8 +109,6 @@ fun AppNavHost(
     val mapLayerWriteFormatV1 by appViewModel.mapLayerWriteFormatV1.collectAsStateWithLifecycle()
     // r56c：分桶渲染开关（关 = 逐要素绘制，r55 行为）
     val mapRenderBuckets by appViewModel.mapRenderBuckets.collectAsStateWithLifecycle()
-    // 1.1.0 主库阶段1（实验 flag，默认关）
-    val mainDbImportFlag by appViewModel.mainDbImportFlag.collectAsStateWithLifecycle()
     val folderTree by appViewModel.folders.collectAsStateWithLifecycle()
     val pendingSelectFolderId by
         appViewModel.pendingSelectFolderId.collectAsStateWithLifecycle()
@@ -644,9 +642,6 @@ fun AppNavHost(
                 // r56c 分桶渲染回退开关（关 = 逐要素绘制，立即生效）
                 mapRenderBuckets = mapRenderBuckets,
                 onToggleMapRenderBuckets = appViewModel::setMapRenderBuckets,
-                // 1.1.0 主库阶段1 实验开关（默认关）
-                mainDbImportFlag = mainDbImportFlag,
-                onToggleMainDbImport = appViewModel::setMainDbImportFlag,
                 // V1.5-004 / P0-3（Q5）：三档阈值现场可调（AR 分组）
                 displayThresholds = displayThresholds,
                 onDisplayThresholdsChange = appViewModel::setDisplayThresholds,
@@ -742,10 +737,16 @@ fun AppNavHost(
                 settings = settings,
                 // r56c：分桶渲染开关（关 = 逐要素绘制，立即生效）
                 mapRenderBuckets = mapRenderBuckets,
-                // 1.1.0 主库阶段1：SHP 导入去向问询 + 主库导入回调（flag 关时零行为变化）
-                mainDbImportFlag = mainDbImportFlag,
+                // 阶段 3 R1（Q-FD-04）：导入唯一进主库（flag 已退役，无去向问询）
                 onMainDbImport = { shpFile, displayName, idField, onDone, onError ->
                     appViewModel.importShpFileToMainDb(shpFile, displayName, idField, { onDone() }, onError)
+                },
+                // 阶段 3 R1（Q-FD-01）：新建 = 主库空层；旧 SHP 逐层手迁（Q-FD-10）
+                onCreateMainDbLayer = { draft, onDone, onError ->
+                    appViewModel.createMainDbLayer(draft, onDone, onError)
+                },
+                onMigrateShpLayer = { layer, onDone ->
+                    appViewModel.migrateShpLayerToMainDb(layer, onDone)
                 },
                 // 1.1.0 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名+附件）→ AppViewModel
                 onExportMainDbLayers = { layerNames, format, fileName, attachPhotos, onDone, onError ->

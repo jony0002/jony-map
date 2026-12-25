@@ -79,6 +79,10 @@ class MainDbFeatureEditor(
         MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)?.let { reason ->
             return reject(EditGeometryCode.NOT_COLLECTABLE, reason)
         }
+        // 阶段 3 R1（Q-FD-08）：迁移半成品层不可编（offset 非空，迁移/校验完成前）
+        if (ShpImporter.isIncomplete(db, layerId)) {
+            return reject(EditGeometryCode.NOT_COLLECTABLE, MapCollectRules.HINT_MAINDB_INCOMPLETE)
+        }
         val expectedType = when (layer.geomType.trim().uppercase()) {
             "POINT" -> FeatureType.POINT
             "LINE" -> FeatureType.LINE
@@ -167,6 +171,10 @@ class MainDbFeatureEditor(
     ): Outcome {
         val layer = db.listLayers().firstOrNull { it.layerId == layerId }
             ?: return reject(EditGeometryCode.NOT_COLLECTABLE, "主库图层不存在（只读）")
+        // 阶段 3 R1（Q-FD-08）：迁移半成品层不可编/不可删（offset 非空）
+        if (ShpImporter.isIncomplete(db, layerId)) {
+            return reject(EditGeometryCode.NOT_COLLECTABLE, MapCollectRules.HINT_MAINDB_INCOMPLETE)
+        }
         val revKey = MainDbLayerMeta.revMetaKey(layerId)
         val curRev = db.getMeta(revKey)?.toLongOrNull() ?: 0L
         if (curRev != expectRev) {
@@ -252,6 +260,10 @@ class MainDbFeatureEditor(
         // 可编复核：只读/混合/Z·M/非 4490 不可编（复用采集同一规则）
         MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)?.let { reason ->
             return reject(EditGeometryCode.NOT_COLLECTABLE, reason)
+        }
+        // 阶段 3 R1（Q-FD-08）：迁移半成品层不可编
+        if (ShpImporter.isIncomplete(db, layerId)) {
+            return reject(EditGeometryCode.NOT_COLLECTABLE, MapCollectRules.HINT_MAINDB_INCOMPLETE)
         }
         val defs = db.listFieldDefs(layerId)
         val row = defs.firstOrNull { it.fieldId == fieldId }

@@ -58,6 +58,12 @@ object MapCollectRules {
     const val HINT_MAINDB_UNSUPPORTED_GEOM = "混合/不支持的几何类型（只读，暂不支持采集）"
     const val HINT_MAINDB_ZM = "Z/M 几何（只读，暂不支持采集）"
 
+    /** 阶段 3 R1（Q-FD-08）：迁移半成品层（`import_offset_<lid>` 非空）不可采不可编。 */
+    const val HINT_MAINDB_INCOMPLETE = "迁移未完成，可重试"
+
+    /** 阶段 3 R1（Q-FD-05/08）：旧 SHP 只读过渡窗——追加/删除/改名/删层统一拒绝文案。 */
+    const val HINT_SHP_READONLY = "旧 SHP 图层只读（请先迁入主库）"
+
     /** 主库层可采的几何类型集合（存放于 `layer.geom_type`，单一 2D 几何）。 */
     val MAIN_DB_SUPPORTED_GEOMS = setOf("POINT", "LINE", "POLYGON")
 
@@ -112,12 +118,15 @@ object MapCollectRules {
      * （按层名），不在 [MapLayer.isVisible] 上。
      *
      * 阶段 2 扩围（P2-01/P2-03）：**只列可采主库层**（连同 SHP 可采层）；空层/只读置灰规则沿用。
+     *
+     * 阶段 3 R1（Q-FD-04/FD-D03 冻结）：**只列主库层**——旧 SHP 层进入只读过渡窗（可看可迁不可写），
+     * 即使可见可采也不进采集选层。
      */
     fun editDropdownLayers(
         layers: List<MapLayer>,
         isVisibleOf: (MapLayer) -> Boolean = { it.isVisible },
     ): List<MapLayer> = layers.filter {
-        (it.type == LayerType.SHP || it.type == LayerType.MAIN_DB) && isVisibleOf(it) && isCollectable(it)
+        it.type == LayerType.MAIN_DB && isVisibleOf(it) && isCollectable(it)
     }
 
     /**
@@ -157,9 +166,10 @@ object MapCollectRules {
         else -> null
     }
 
-    /** 手绘落点/写回是否消费该图层（SHP 直读层 + 主库层；KML/GEOJSON 不接编辑）。 */
-    fun isDrawableTarget(layer: MapLayer): Boolean =
-        layer.type == LayerType.SHP || layer.type == LayerType.MAIN_DB
+    /**
+     * 手绘落点/写回是否消费该图层（阶段 3 R1 冻结后只认主库层；旧 SHP 只读、KML/GEOJSON 不接编辑）。
+     */
+    fun isDrawableTarget(layer: MapLayer): Boolean = layer.type == LayerType.MAIN_DB
 
     /**
      * 采集态工具栏（块3；12-22 完成策略改版）。

@@ -90,6 +90,12 @@ interface MainDbApi : Closeable {
     // ---- audit（拍板 T-D05：操作级；批量导入只记一条汇总）----
     fun insertAudit(entry: AuditEntry): Long
 
+    /** 阶段 3 R1：按层查 audit（V-FD-06 校验 IMPORT/MIGRATE 汇总存在；实现不支持时返回空表）。 */
+    fun listAudit(layerId: Long, op: String? = null): List<AuditEntry> = emptyList()
+
+    /** 阶段 3 R1：bbox 列（`[minLon,maxLon,minLat,maxLat]`；V-FD-04 降级形态校验；无行/不支持返回 null）。 */
+    fun readFeatureBbox(layerId: Long, jonyid: Long): DoubleArray? = null
+
     // ---- 空间索引能力探测（rtree 编译项；不可用降级 bbox）----
     fun rtreeAvailable(): Boolean
 

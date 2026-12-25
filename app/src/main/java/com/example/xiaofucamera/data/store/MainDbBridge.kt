@@ -15,11 +15,11 @@ import com.example.xiaofucamera.domain.model.MapLayer
 import java.io.File
 
 /**
- * 主库接入桥（阶段 1，1.1.0）：flag/导入编排/主库层加载的单一入口。
+ * 主库接入桥（阶段 1，1.1.0）：导入编排/主库层加载的单一入口。
  *
- * - flag `feature_main_db_import` **默认关闭**（拍板 §2.26：仅实验入口开启，
- *   关 flag 即回纯 SHP 双轨；真机验证通过再议默认开）；
+ * - 阶段 3 R1（Q-FD-04）：**`feature_main_db_import` 实验 flag 已退役**——导入/新建唯一走主库；
  * - 导入：SHP+DBF → [ShpImporter]（分批事务/续传/汇总 audit）；源 SHP 不复制不删除；
+ * - 新建：`LayerDraft` → [MainDbLayerCreator]（空主库层，不建 SHP 文件）；
  * - 加载：ProjectDb → 每层视口查询（上限 [MAX_RENDER_FEATURES]）→ MapLayer(type=MAIN_DB)，
  *   渲染走 features（同 KML 链）；**不建 cacheDir 派生缓存**（库内索引即索引）。
  */
@@ -35,18 +35,6 @@ object MainDbBridge {
      * 统一收敛到本常量，导入/加载/MANAGE 迁移三处同源。
      */
     const val PROJECT_NAME_DEFAULT = "default"
-
-    // ---- flag ----
-
-    fun flagEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(ManageAccessGuide.FLAG_MAIN_DB_IMPORT, false)
-
-    fun setFlag(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit().putBoolean(ManageAccessGuide.FLAG_MAIN_DB_IMPORT, enabled).apply()
-        Log.i(TAG, "主库导入 flag → $enabled")
-    }
 
     // ---- 主库层显隐记忆（阶段 2，P2-05）----
     // 主库层不落 map_layers.json（hotfix10：库即真相，persistable 过滤），显隐偏好存独立 prefs
@@ -96,6 +84,12 @@ object MainDbBridge {
      * （4326 原始环，未抽稀）优先，缺失回退 [SpotGeometryStore.simplifiedRing]；
      * 点要素 rings[i]=2 float（lon,lat）直取。
      *
+     * 阶段 3 R1：
+     * - 同名冲突（Q-FD-02 甲）：主库已有同名层且**非半成品** → 拒绝
+     *   「图层「X」已存在主库（不覆盖；请先在图层管理处理）」；半成品（`import_offset_<lid>` 非空）
+     *   允许续传（只服务中断恢复，Q-FD-08）；
+     * - 空层（0 要素）允许导入（Q-FD-07）：只注册层/字段/seq，无要素。
+     *
      * @param shpFile 源 .shp（同目录找 .dbf；源不复制不删除）
      * @param displayName 图层业务名
      * @param idField 业务唯一值字段名（可 null）
@@ -104,7 +98,6 @@ object MainDbBridge {
         val probe = ShapefileImporter.probe(shpFile)
         val built = ShapefileImporter.build(shpFile, idField)
         val store = built.store
-        if (store.featureCount <= 0) throw IllegalStateException("SHP 无可用要素：${shpFile.name}")
         val geomType = when (probe.shapeType) {
             1, 11, 21 -> "POINT"
             3, 13, 23 -> "LINE"
@@ -116,6 +109,10 @@ object MainDbBridge {
 
         val db = openMainDb(context, PROJECT_NAME_DEFAULT)
         try {
+            val existing = db.findLayerByName(displayName)
+            if (existing != null && !ShpImporter.isIncomplete(db, existing.layerId)) {
+                throw IllegalStateException("图层「$displayName」已存在主库（不覆盖；请先在图层管理处理）")
+            }
             val importer = ShpImporter(
                 db = db,
                 appVersion = appVersion(context),
@@ -167,6 +164,9 @@ object MainDbBridge {
         isPoint: Boolean,
         index: Int,
     ): List<com.example.xiaofucamera.domain.model.GeoCoordinate>? {
+        // 原始环优先（Double 精度，直接读 .shp 首环）：点要素以前走 FloatArray（~7 位有效
+        // 数字），经纬度会丢到米级；导入是逐位搬运，统一走 originalRing。
+        store.originalRing(index)?.takeIf { it.isNotEmpty() }?.let { return it }
         if (isPoint) {
             val r = store.ringArray(index) ?: return null
             if (r.size < 2) return null
@@ -174,7 +174,27 @@ object MainDbBridge {
                 com.example.xiaofucamera.domain.model.GeoCoordinate(r[1].toDouble(), r[0].toDouble())
             )
         }
-        return store.originalRing(index) ?: store.simplifiedRing(index)
+        return store.simplifiedRing(index)
+    }
+
+    // ---- 新建（阶段 3 R1 / FD-D01：新建只建主库） ----
+
+    /** 新建主库空层（名称/几何/字段校验沿用 [MainDbLayerCreator]；不建 SHP 文件、不写 map_layers.json）。 */
+    fun createEmptyLayer(
+        context: Context,
+        draft: com.example.xiaofucamera.core.layer.LayerDraft,
+    ): MainDbLayerCreator.Created {
+        val db = openMainDb(context, PROJECT_NAME_DEFAULT)
+        try {
+            return MainDbLayerCreator.createEmptyLayer(
+                db = db,
+                draft = draft,
+                appVersion = appVersion(context),
+                device = Build.MODEL ?: "unknown",
+            )
+        } finally {
+            db.close()
+        }
     }
 
     // ---- 导出 ----
@@ -381,13 +401,12 @@ object MainDbBridge {
      * 库不存在/无层返回空列表；不抛异常（恢复链幂等）。
      */
     fun loadMainDbLayers(context: Context, projectName: String): List<MapLayer> {
-        if (!flagEnabled(context)) return emptyList()
         // M1（执行单 §11）：迁移挂在**防呆之前**——授权切换后当前裁决位置（公共根）尚无库，
         // 防呆分支会直接返回空导致 openMainDb 永不被调、迁移死代码（12-23 模拟器实证）。
         // 迁移幂等：未授权/无兜底库 → null 不动现场；失败保留旧库并记 audit/日志。
         migrateFallbackDbIfNeeded(context, projectName)
         // 防呆：库文件不存在 → 直接返回空。不走 openMainDb（它会建库+写 meta），
-        // 避免"flag 开但从未导入"时每次启动凭空造一个空库。
+        // 避免"从未导入/新建"时每次启动凭空造一个空库。
         val dbFile = runCatching {
             StoragePolicy.dbFile(resolveLocation(context), projectName)
         }.getOrNull()
@@ -410,10 +429,9 @@ object MainDbBridge {
      * 只重读一个主库层（阶段 2 写后刷新）：**不整体重建列表**——返回同一稳定 id
      * （`maindb:<layerId>`）的新 [MapLayer]，由调用方按 id 替换内存元素，
      * 采集态 `collectTargetId` 与选中态不丢失（P2-05 钉死①）。
-     * flag 关 / 库不存在 / 层不存在 / 打开失败 → null。
+     * 库不存在 / 层不存在 / 打开失败 → null。
      */
     fun loadMainDbLayer(context: Context, layerName: String): MapLayer? {
-        if (!flagEnabled(context)) return null
         val dbFile = runCatching {
             StoragePolicy.dbFile(resolveLocation(context), PROJECT_NAME_DEFAULT)
         }.getOrNull()
@@ -445,6 +463,8 @@ object MainDbBridge {
         featureCount: Int,
         rev: Long,
         hidden: Boolean = false,
+        /** 阶段 3 R1（Q-FD-08）：迁移半成品层不可采不可编（默认 false 保既有调用/单测）。 */
+        incomplete: Boolean = false,
     ): MapLayer {
         val nameFieldIdx = defs.firstOrNull { it.name == layer.nameField }?.fieldId
         val features = rows.mapNotNull { row ->
@@ -462,7 +482,8 @@ object MainDbBridge {
                 jonyid = row.jonyid,
             )
         }
-        val blockReason = MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)
+        val baseBlock = MapCollectRules.mainDbBlockReason(layer.geomType, layer.srid)
+        val blockReason = baseBlock ?: if (incomplete) MapCollectRules.HINT_MAINDB_INCOMPLETE else null
         val meta = MainDbLayerMeta(
             layerId = layer.layerId,
             geomType = layer.geomType,
@@ -499,6 +520,7 @@ object MainDbBridge {
             rows = rows,
             featureCount = db.countFeatures(layer.layerId),
             rev = db.getMeta(MainDbLayerMeta.revMetaKey(layer.layerId))?.toLongOrNull() ?: 0L,
+            incomplete = ShpImporter.isIncomplete(db, layer.layerId),
         ).copy(filePath = db.dbFile.absolutePath)
     }
 

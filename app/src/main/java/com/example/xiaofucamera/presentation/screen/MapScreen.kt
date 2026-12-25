@@ -156,13 +156,26 @@ fun MapScreen(
      */
     mapRenderBuckets: Boolean = true,
     /**
-     * 1.1.0 主库阶段1（拍板 §2.26：flag 默认关，仅实验入口）：true = SHP 导入时问询
-     * 「导入为工程主库还是 SHP 图层」，主库层由 AppViewModel 的 loadMapLayers 挂接渲染。
+     * 主库导入入口（阶段 3 R1，Q-FD-04/FD-D02：**导入唯一进主库**，flag 与去向问询已退役）。
+     * 暂存目录由调用方在回调里清理。
      */
-    mainDbImportFlag: Boolean = false,
-    /** 主库导入入口（SAF 暂存副本直入；暂存目录由调用方在回调里清理）。 */
     onMainDbImport: (shpFile: File, displayName: String, idField: String?, onDone: () -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _ -> },
+    /**
+     * 阶段 3 R1（Q-FD-01 / FD-D01）：新建 = 注册主库空层（不再建 SHP 六件 / 不再落 data/<层>/）。
+     * 校验沿用 `LayerFieldRules.prepareDraft`；成功回调层名，失败回调可直接展示的文案。
+     */
+    onCreateMainDbLayer: (
+        draft: com.example.xiaofucamera.core.layer.LayerDraft,
+        onDone: (String) -> Unit,
+        onError: (String) -> Unit
+    ) -> Unit = { _, _, _ -> },
+    /**
+     * 阶段 3 R1（Q-FD-10 / Q-FD-16）：旧 SHP 层逐层「迁入主库」。
+     * 回调 (成功?, 失败文案)；编排在 AppViewModel.migrateShpLayerToMainDb。
+     */
+    onMigrateShpLayer: (layer: MapLayer, onDone: (Boolean, String?) -> Unit) -> Unit =
+        { _, onDone -> onDone(false, "不支持迁移") },
     /** 主库导出（12-23 拍板 MapZone 式：多选层+格式+文件名+附件 → export/；AppViewModel.exportMainDbLayers）。 */
     onExportMainDbLayers: (layerNames: List<String>?, format: String, fileName: String, attachPhotos: Boolean, onDone: (com.example.xiaofucamera.data.store.MainDbBridge.ExportResult) -> Unit, onError: (String) -> Unit) -> Unit =
         { _, _, _, _, _, _ -> },
@@ -512,174 +525,10 @@ fun MapScreen(
         }
     }
 
-    // 块2a-3：同名冲突弹窗状态（覆盖 / 另存为 / 取消）
-    class ShpConflict(
-        val stagedShp: File,
-        val displayName: String?,
-        val existingBase: String,
-        val idField: String?,
-        val note: String?,
-        val stagingDir: File?,
-    )
-    var pendingShpConflict by remember { mutableStateOf<ShpConflict?>(null) }
-
-    // 1.1.0 主库阶段1：SHP 导入去向问询状态（flag 开时 SAF 拷贝完成先问、再分流）
-    class ShpDestinationChoice(
-        val stagedShp: File,
-        val displayName: String,
-        val idField: String?,
-        val stagingDir: File?,
-    )
-    var pendingShpDestination by remember { mutableStateOf<ShpDestinationChoice?>(null) }
     // 12-23 拍板（MapZone 式）：底部「导出」→ 主库多选导出对话框（图层多选 + db/SHP/KML + 文件名）
     var showMainDbExportDialog by remember { mutableStateOf(false) }
 
-    fun finishShpImport(
-        imported: ShpLayerImporter.Outcome.Imported,
-        idField: String?,
-        note: String?,
-    ) {
-        val layerName = imported.sidecar.name
-        importScope.launch {
-            shpBuilding = layerName to 0f
-            var fallback: Pair<String, String>? = null
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val built = com.example.xiaofucamera.data.parser.shp.ShapefileImporter.build(
-                        shpFile = imported.shpFile,
-                        idField = idField ?: imported.sidecar.nameField,
-                        onProgress = { done, total ->
-                            shpBuilding = layerName to (if (total > 0) done.toFloat() / total else 0f)
-                        },
-                        onIdFieldFallback = { requested, used -> fallback = requested to used },
-                    )
-                    if (built.layerName == layerName) built else VectorSpotLayer(
-                        layerName = layerName,
-                        sourceName = built.sourceName,
-                        idField = built.idField,
-                        spotIds = built.spotIds,
-                        rawSpotIds = built.rawSpotIds,
-                        store = built.store,
-                        dbfEncoding = built.dbfEncoding,
-                    )
-                }
-            }.onSuccess { layer ->
-                shpBuilding = null
-                val shpPath = imported.shpFile.absolutePath
-                val existing = layers.firstOrNull {
-                    it.type == LayerType.SHP && (it.filePath == shpPath || it.name == layerName)
-                }
-                val newLayer = MapLayer(
-                    id = existing?.id ?: java.util.UUID.randomUUID().toString(),
-                    name = layerName,
-                    type = LayerType.SHP,
-                    filePath = shpPath,
-                    isVisible = existing?.isVisible ?: true,
-                    color = existing?.color ?: -43230,
-                    features = emptyList(),
-                    shpMeta = imported.meta,
-                )
-                onLayersChanged(
-                    layers.filterNot {
-                        it.id == newLayer.id ||
-                            (it.type == LayerType.SHP && (it.filePath == shpPath || it.name == layerName))
-                    } + newLayer
-                )
-                onVectorLayerImported(layer)
-                val b = layer.store.bbox
-                if (b.size == 4) {
-                    mapView.zoomToBoundingBox(
-                        BoundingBox(b[3].toDouble(), b[2].toDouble(), b[1].toDouble(), b[0].toDouble()),
-                        false, 64
-                    )
-                }
-                val selectable = layer.selectableIndices.size
-                val usedField = layer.idField.takeIf { it.isNotBlank() }
-                val degraded = fallback
-                val readOnlyNote = imported.meta.blockReason
-                    ?.takeIf { !imported.meta.collectable }
-                    ?.let { "（只读：$it）" } ?: ""
-                val baseMsg = when {
-                    degraded != null ->
-                        "已导入「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote，" +
-                            "$selectable 个可选图斑。" +
-                            com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
-                                .idFieldFallbackNote(degraded.first, degraded.second)
-                    usedField == null ->
-                        "已导入「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote。" +
-                            "请到图层管理 →「字段」设置图斑 ID 字段后即可点选拍摄"
-                    else ->
-                        "已导入图层「$layerName」：${imported.meta.featureCount} 要素$readOnlyNote，" +
-                            "$selectable 个可选图斑（ID 字段：$usedField）"
-                }
-                Toast.makeText(
-                    context,
-                    if (note.isNullOrBlank()) baseMsg else "$baseMsg\n$note",
-                    Toast.LENGTH_LONG
-                ).show()
-            }.onFailure {
-                shpBuilding = null
-                android.util.Log.e("XC_Import", "SHP 建层失败", it)
-                Toast.makeText(context, "SHP 建层失败：${it.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    fun startShpBuild(
-        shpFile: File,
-        idField: String?,
-        note: String? = null,
-        displayName: String? = null,
-        stagingDir: File? = null,
-    ) {
-        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
-        val importer = ShpLayerImporter(dataRoot)
-        importScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching { importer.import(shpFile, displayName, null) }
-                    .getOrElse { ShpLayerImporter.Outcome.Rejected(it.message ?: "导入失败") }
-            }
-            when (outcome) {
-                is ShpLayerImporter.Outcome.Imported -> {
-                    importer.cleanupStaging(stagingDir)
-                    finishShpImport(outcome, idField, note)
-                }
-                is ShpLayerImporter.Outcome.NeedsDecision -> {
-                    pendingShpConflict = ShpConflict(
-                        shpFile, displayName, outcome.existingBase, idField, note, stagingDir
-                    )
-                }
-                is ShpLayerImporter.Outcome.Rejected -> {
-                    importer.cleanupStaging(stagingDir)
-                    android.util.Log.e("XC_Import", "SHP 导入被拒：${outcome.reason}")
-                    Toast.makeText(context, "SHP 导入失败：${outcome.reason}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    fun resolveShpConflict(conflict: ShpConflict, policy: ShpLayerImporter.Policy) {
-        pendingShpConflict = null
-        val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
-        val importer = ShpLayerImporter(dataRoot)
-        importScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching { importer.import(conflict.stagedShp, conflict.existingBase, policy) }
-                    .getOrElse { ShpLayerImporter.Outcome.Rejected(it.message ?: "导入失败") }
-            }
-            importer.cleanupStaging(conflict.stagingDir)
-            when (outcome) {
-                is ShpLayerImporter.Outcome.Imported -> finishShpImport(outcome, conflict.idField, conflict.note)
-                is ShpLayerImporter.Outcome.NeedsDecision ->
-                    Toast.makeText(context, "图层「${outcome.existingBase}」已存在", Toast.LENGTH_LONG).show()
-                is ShpLayerImporter.Outcome.Rejected -> {
-                    android.util.Log.e("XC_Import", "SHP 导入被拒：${outcome.reason}")
-                    Toast.makeText(context, "SHP 导入失败：${outcome.reason}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
+    /** SAF 目录树拷贝 shp/shx/dbf/prj/cpg → 暂存目录 → 直入工程主库（阶段 3 R1，Q-FD-04/FD-D02）。 */
     /** SAF 目录树拷贝 shp/shx/dbf/prj/cpg → dataRoot 下暂存目录 → 导入器落 data/<层>/。 */
     suspend fun runSafCopy(displayName: String, tree: Uri) {
         shpCopying = "正在拷贝 SHP 文件…" to 0f
@@ -710,18 +559,30 @@ fun MapScreen(
             val remembered = context.getSharedPreferences(
                 SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
             ).getString(layerBase, null)
-            // 1.1.0 主库阶段1（flag 默认关）：flag 开时先问去向——主库 or SHP 图层；
-            // flag 关走原路径逐位不变。暂存目录两种去向都要留到导入完成后清。
-            if (mainDbImportFlag) {
-                pendingShpDestination = ShpDestinationChoice(
-                    stagedShp = result.shpFile,
-                    displayName = base,
-                    idField = remembered,
-                    stagingDir = staging,
-                )
-            } else {
-                startShpBuild(result.shpFile, remembered, displayName = base, stagingDir = staging)
-            }
+            // 阶段 3 R1（Q-FD-04/FD-D02）：不再问询去向——SHP 导入唯一进主库（暂存目录由回调清理）
+            onMainDbImport(
+                result.shpFile, base, remembered,
+                {
+                    staging.deleteRecursively()
+                    // d012 C4：未授权完整存储时主库暂落 Download 兜底，提示授权后自动迁移
+                    val migrationHint = runCatching {
+                        com.example.xiaofucamera.data.store.MainDbBridge
+                            .resolveLocation(context)
+                            .takeIf { it.migrationPending }
+                            ?.let { "\n主库暂存于 Download（未授权完整存储），授权后自动迁移" }
+                    }.getOrNull().orEmpty()
+                    Toast.makeText(
+                        context,
+                        "已导入工程主库「$base」$migrationHint",
+                        Toast.LENGTH_LONG
+                    ).show()
+                },
+                { message ->
+                    staging.deleteRecursively()
+                    android.util.Log.e("XC_MainDb", "主库导入失败：$message")
+                    Toast.makeText(context, "主库导入失败：$message", Toast.LENGTH_LONG).show()
+                },
+            )
         }.onFailure {
             staging.deleteRecursively()
             if (it is SafShpCopier.ShpFileNotFoundException) {
@@ -736,7 +597,7 @@ fun MapScreen(
     }
     // ⚠️ key 自我取消陷阱（v0.2 验收期踩过同型坑）：key 必须在 runSafCopy 完成
     // 之后才能清——工作途中改 key 会取消本 effect 协程，拷贝虽落盘但挂起后的
-    // 状态回写（shpCopying=null→对话框、startShpBuild→解析）全部被丢弃。
+    // 状态回写（主库导入回调）全部被丢弃（阶段 3 R1 起导入唯一去向 = 工程主库）。
     LaunchedEffect(treeGrantedFor) {
         val pair = treeGrantedFor ?: return@LaunchedEffect
         try {
@@ -922,8 +783,27 @@ fun MapScreen(
                 val remembered = context.getSharedPreferences(
                     SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
                 ).getString(layerName, null)
-                // R3：不再弹字段问询——记忆字段自动建层；无记忆建纯渲染层
-                startShpBuild(shpFile, remembered)
+                // 阶段 3 R1（Q-FD-04/FD-D02）：API<29 直路径也唯一进主库
+                onMainDbImport(
+                    shpFile, layerName, remembered,
+                    {
+                        val migrationHint = runCatching {
+                            com.example.xiaofucamera.data.store.MainDbBridge
+                                .resolveLocation(context)
+                                .takeIf { it.migrationPending }
+                                ?.let { "\n主库暂存于 Download（未授权完整存储），授权后自动迁移" }
+                        }.getOrNull().orEmpty()
+                        Toast.makeText(
+                            context,
+                            "已导入工程主库「$layerName」$migrationHint",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    },
+                    { message ->
+                        android.util.Log.e("XC_MainDb", "主库导入失败：$message")
+                        Toast.makeText(context, "主库导入失败：$message", Toast.LENGTH_LONG).show()
+                    },
+                )
             }.onFailure {
                 android.util.Log.e("XC_Import", "SHP 读取失败", it)
                 if (it.message?.contains("EACCES") == true) {
@@ -1002,13 +882,23 @@ fun MapScreen(
                         val remembered = context.getSharedPreferences(
                             SPOT_ID_FIELD_PREFS, android.content.Context.MODE_PRIVATE
                         ).getString(set.shpFile.nameWithoutExtension, null)
-                        // 缺 .shx 由 ShxBuilder 按 .shp 重建；缺件提示仍附在导入成功文案后
-                        startShpBuild(
-                            set.shpFile, remembered,
-                            com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
-                                .zipMissingPartsNote(outcome.entryNames),
-                            displayName = displayName.substringBeforeLast('.'),
-                            stagingDir = zipStaging
+                        // 阶段 3 R1（Q-FD-15 甲）：ZIP 解压 staging 后直接走主库（不落 data/<层>/）
+                        val zipNote = com.example.xiaofucamera.data.parser.ImportSniffDiagnostics
+                            .zipMissingPartsNote(outcome.entryNames)
+                        val zipLayerName = displayName.substringBeforeLast('.')
+                        onMainDbImport(
+                            set.shpFile, zipLayerName, remembered,
+                            {
+                                zipImporter.cleanupStaging(zipStaging)
+                                val msg = "已导入工程主库「$zipLayerName」" +
+                                    (zipNote?.takeIf { it.isNotBlank() }?.let { "\n$it" } ?: "")
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            },
+                            { message ->
+                                zipImporter.cleanupStaging(zipStaging)
+                                android.util.Log.e("XC_MainDb", "主库导入失败：$message")
+                                Toast.makeText(context, "主库导入失败：$message", Toast.LENGTH_LONG).show()
+                            },
                         )
                     } else {
                         zipImporter.cleanupStaging(zipStaging)
@@ -2651,97 +2541,6 @@ fun MapScreen(
             }
             // 12-22 拍板：独立「选择采集图层」弹窗已删——采集目标层直接从图层管理面板
             // 现有层里选（可采层行菜单首位「采集」）；「采集」钮/面板图层行 ▼ 都打开图层管理面板
-            // 块2a-3：同名导入冲突 → 覆盖 / 另存为 / 取消（默认另存语义由按钮文案体现）
-            pendingShpConflict?.let { conflict ->
-                AlertDialog(
-                    onDismissRequest = {
-                        pendingShpConflict = null
-                        conflict.stagingDir?.deleteRecursively()
-                    },
-                    title = { Text("图层「${conflict.existingBase}」已存在") },
-                    text = {
-                        Text("覆盖：原子替换该图层数据目录（保留图层配置与照片目录，字段变化可能让照片对不上）；另存为：新建「_2」目录，不影响原图层。")
-                    },
-                    confirmButton = {
-                        Row {
-                            TextButton(onClick = {
-                                resolveShpConflict(conflict, ShpLayerImporter.Policy.SAVE_AS)
-                            }) { Text("另存为") }
-                            TextButton(onClick = {
-                                resolveShpConflict(conflict, ShpLayerImporter.Policy.OVERWRITE)
-                            }) { Text("覆盖") }
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            pendingShpConflict = null
-                            conflict.stagingDir?.deleteRecursively()
-                        }) { Text("取消") }
-                    }
-                )
-            }
-            // 1.1.0 主库阶段1：SHP 导入去向问询（仅实验 flag 开时出现，见 runSafCopy 分流）
-            pendingShpDestination?.let { choice ->
-                AlertDialog(
-                    onDismissRequest = {
-                        pendingShpDestination = null
-                        choice.stagingDir?.deleteRecursively()
-                    },
-                    title = { Text("导入「${choice.displayName}」到哪里？") },
-                    text = {
-                        Text(
-                            "工程主库（实验）：写入统一 SQLite 主库，图层由库管理，支持导出 SHP/KML。\n" +
-                                "SHP 图层：按现有方式建直读图层（行为与关闭实验开关时完全一致）。"
-                        )
-                    },
-                    confirmButton = {
-                        Row {
-                            TextButton(onClick = {
-                                pendingShpDestination = null
-                                val staging = choice.stagingDir
-                                onMainDbImport(
-                                    choice.stagedShp, choice.displayName, choice.idField,
-                                    {
-                                        staging?.deleteRecursively()
-                                        // d012 C4：未授权完整存储时主库暂落 Download 兜底，提示授权后自动迁移
-                                        val migrationHint = runCatching {
-                                            com.example.xiaofucamera.data.store.MainDbBridge
-                                                .resolveLocation(context)
-                                                .takeIf { it.migrationPending }
-                                                ?.let { "\n主库暂存于 Download（未授权完整存储），授权后自动迁移" }
-                                        }.getOrNull().orEmpty()
-                                        Toast.makeText(
-                                            context,
-                                            "已导入工程主库「${choice.displayName}」$migrationHint",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    },
-                                    { message ->
-                                        staging?.deleteRecursively()
-                                        android.util.Log.e("XC_MainDb", "主库导入失败：$message")
-                                        Toast.makeText(
-                                            context, "主库导入失败：$message", Toast.LENGTH_LONG
-                                        ).show()
-                                    },
-                                )
-                            }) { Text("导入为主库") }
-                            TextButton(onClick = {
-                                pendingShpDestination = null
-                                startShpBuild(
-                                    choice.stagedShp, choice.idField,
-                                    displayName = choice.displayName, stagingDir = choice.stagingDir
-                                )
-                            }) { Text("导入为 SHP 图层") }
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            pendingShpDestination = null
-                            choice.stagingDir?.deleteRecursively()
-                        }) { Text("取消") }
-                    }
-                )
-            }
             // 12-23 拍板（MapZone 式）：主库多选导出对话框（图层多选 + db/SHP/KML + 文件名）
             if (showMainDbExportDialog) {
                 MainDbExportDialog(
@@ -2790,38 +2589,25 @@ fun MapScreen(
                     vectorWorkBusy = vectorLayerBusy,
                     annotationOverlayEnabled = annotationOverlayEnabled,
                     onDismiss = { showLayerPanel = false },
-                    // 块1（R1，B1-8）/ 块2a-1（R3 拍板）：新建 = 空 SHP 文件组（JonyMap/data/<图层>/ 六件）
-                    // + 立即加入内存注册表；不生成 GeoJSON / SQLite（2a-2 才做缓存）。
+                    // 阶段 3 R1（Q-FD-01 / FD-D01）：新建 = 注册主库空层（不再建 SHP 六件/不落 data/<层>/）
                     onNewLayer = { draft ->
-                        runCatching {
-                            // d012 C5：SHP 双轨数据根走 ShpDataRoot（无 MANAGE 时落私有 layers/）
-                            val dataRoot = com.example.xiaofucamera.core.layer.ShpDataRoot.from(context)
-                            val publicRoot = android.os.Environment.getExternalStorageDirectory()
-                            LayerDirectory.ensureDir(LayerDirectory.exportRoot(publicRoot))
-                            ShpLayerStore(dataRoot).create(draft)
-                        }.onSuccess { created ->
-                            onLayersChanged(
-                                layers.filterNot { it.type == LayerType.SHP && it.filePath == created.shpFile.absolutePath } +
-                                    MapLayer(
-                                        name = created.sidecar.name,
-                                        type = LayerType.SHP,
-                                        filePath = created.shpFile.absolutePath,
-                                        features = emptyList(),
-                                        shpMeta = created.meta,
-                                    )
-                            )
-                            Toast.makeText(
-                                context,
-                                "已新建图层「${created.sidecar.name}」（空层，块3手绘开放）",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }.onFailure { e ->
-                            Toast.makeText(
-                                context,
-                                "新建图层失败：${e.message}",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                        onCreateMainDbLayer(
+                            draft,
+                            { name ->
+                                Toast.makeText(
+                                    context,
+                                    "已新建图层「$name」（主库空层，可采集）",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            },
+                            { message ->
+                                Toast.makeText(
+                                    context,
+                                    "新建图层失败：$message",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            },
+                        )
                     },
                     onExportLayer = { layer ->
                         val text = runCatching { GeoJsonLayerExporter.export(layer) }
@@ -2838,8 +2624,8 @@ fun MapScreen(
                             exportLauncher.launch(suggested)
                         }
                     },
-                    // 主库可导出（flag 开且有主库层）→ 底部「导出」点击弹 MapZone 式对话框（12-23 拍板）
-                    mainDbExportable = mainDbImportFlag &&
+                    // 主库可导出（有主库层；flag 已退役）→ 底部「导出」点击弹 MapZone 式对话框（12-23 拍板）
+                    mainDbExportable =
                         layers.any { it.type == com.example.xiaofucamera.domain.model.LayerType.MAIN_DB },
                     onExportMainDbClick = { showMainDbExportDialog = true },
                     onAddFromLibrary = {
@@ -2892,6 +2678,7 @@ fun MapScreen(
                     },
                     onLayerRename = onMapLayerRename,
                     onVectorLayerRename = onVectorLayerRename,
+                    onMigrateShpLayer = onMigrateShpLayer,
                     // r54b：标注唯一入口。开关与段数/样式/比例全在弹层内，
                     // 菜单不再放「标注：开/关」，避免两处开关互相覆盖。
                     onLayerLabelEdit = { layer -> labelEditLayer = layer },

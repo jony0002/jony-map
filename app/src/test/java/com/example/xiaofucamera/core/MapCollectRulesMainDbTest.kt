@@ -55,7 +55,7 @@ class MapCollectRulesMainDbTest {
     // ---- T-P2-23 下拉含可采主库层 ----
 
     @Test
-    fun `T-P2-23 editDropdownLayers 只列可采主库层与 SHP`() {
+    fun `T-P2-23 editDropdownLayers 只列可采主库层_SHP冻结后不再入列`() {
         val all = listOf(
             mainLayer("主库可采"),
             mainLayer("主库隐藏", visible = false),
@@ -66,14 +66,14 @@ class MapCollectRulesMainDbTest {
             MapLayer(name = "kml", type = LayerType.KML, isVisible = true),
         )
         assertEquals(
-            listOf("主库可采", "SHP可采"),
+            listOf("主库可采"),
             MapCollectRules.editDropdownLayers(all).map { it.name },
         )
-        // 非主库层/SHP 既有语义逐例不变
-        assertEquals(
-            listOf("SHP可采"),
-            MapCollectRules.editDropdownLayers(listOf(shpLayer("SHP可采", true), shpLayer("SHP不可采", false)))
-                .map { it.name },
+        // 阶段 3 R1（Q-FD-04/FD-D03）：旧 SHP 只读过渡窗——即使可采且眼睛打开也不再进下拉
+        assertTrue(
+            MapCollectRules.editDropdownLayers(
+                listOf(shpLayer("SHP可采", true), shpLayer("SHP不可采", false))
+            ).isEmpty()
         )
     }
 
@@ -164,9 +164,10 @@ class MapCollectRulesMainDbTest {
     // ---- T-P2-30 手绘目标层 ----
 
     @Test
-    fun `T-P2-30 isDrawableTarget 只认 SHP 与 MAIN_DB`() {
+    fun `T-P2-30 isDrawableTarget 只认 MAIN_DB_SHP冻结后不可手绘`() {
         assertTrue(MapCollectRules.isDrawableTarget(mainLayer()))
-        assertTrue(MapCollectRules.isDrawableTarget(shpLayer("s", true)))
+        // 阶段 3 R1（Q-FD-04）：旧 SHP 只读，不再是手绘目标层
+        assertFalse(MapCollectRules.isDrawableTarget(shpLayer("s", true)))
         assertFalse(MapCollectRules.isDrawableTarget(MapLayer(name = "g", type = LayerType.GEOJSON)))
         assertFalse(MapCollectRules.isDrawableTarget(MapLayer(name = "k", type = LayerType.KML)))
         assertFalse(MapCollectRules.isDrawableTarget(MapLayer(name = "m", type = LayerType.KMZ)))

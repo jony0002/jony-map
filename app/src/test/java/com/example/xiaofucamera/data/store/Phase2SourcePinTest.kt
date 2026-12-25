@@ -57,19 +57,20 @@ class Phase2SourcePinTest {
     // ---- ② SHP 分支一行不动（钉死②） ----
 
     @Test
-    fun `P2-钉死2 追加入口按 type 分流_主库走编辑器_SHP 仍走字节写回`() {
+    fun `P2-钉死2 追加入口按 type 分流_主库走编辑器_SHP 只读拒绝`() {
         val appendFn = vm.substringAfter("fun appendFeatureToShp(")
             .substringBefore("private fun appendFeatureToMainDb(")
-        // 分流在主库分支最前（早于 filePath/实际 SHP 逻辑）
+        // 分流在主库分支最前（早于 SHP 只读拒绝逻辑）
         val branchIdx = appendFn.indexOf("if (layer.type == LayerType.MAIN_DB)")
-        val shpIdx = appendFn.indexOf("ShpLayerAppender(dataRoot).append(dirName, type, points)")
-        assertTrue("主库分流必须先于 SHP 写回", branchIdx in 0 until shpIdx)
+        val shpIdx = appendFn.indexOf("AppendFeatureResult.Rejected")
+        assertTrue("主库分流必须先于 SHP 只读拒绝", branchIdx in 0 until shpIdx)
         assertTrue(appendFn.contains("appendFeatureToMainDb(layer, type, points, onResult)"))
-        // SHP 分支保留：ShpDataRoot + ShpLayerAppender + 重建 + shpMeta.featureCount + invalidateLayer
-        assertTrue(appendFn.contains("ShpDataRoot.from(appContext)"))
-        assertTrue(appendFn.contains("ShpLayerAppender(dataRoot).append(dirName, type, points)"))
-        assertTrue(appendFn.contains("l.shpMeta.copy(featureCount = outcome.featureCount)"))
-        assertTrue(appendFn.contains("layerCacheManager().invalidateLayer(outcome.dirName)"))
+        // 阶段 3 R1（Q-FD-04/FD-D03）：旧 SHP 只读过渡窗——追加一律拒绝，不碰任何文件
+        assertTrue(appendFn.contains("AppendFeatureResult.Rejected("))
+        assertTrue(appendFn.contains("EditGeometryCode.NOT_COLLECTABLE.name"))
+        assertFalse("旧 SHP 不再走字节写回", appendFn.contains("ShpLayerAppender"))
+        assertFalse("旧 SHP 不再走 SHP 根与重建", appendFn.contains("ShpDataRoot.from"))
+        assertFalse("旧 SHP 不再失效图层缓存", appendFn.contains("layerCacheManager()"))
 
         // 主库分支不碰 SHP 写回资产
         val mainDbFn = vm.substringAfter("private fun appendFeatureToMainDb(")
@@ -82,14 +83,18 @@ class Phase2SourcePinTest {
     }
 
     @Test
-    fun `P2-钉死2b 删除入口按 type 分流_主库按 JONYID_SHP 仍按 featureIndex`() {
+    fun `P2-钉死2b 删除入口按 type 分流_主库按 JONYID_SHP 只读拒绝`() {
         val deleteFn = vm.substringAfter("fun deleteFeatureFromShp(")
             .substringBefore("private fun appendFeatureToMainDb(")
         val branchIdx = deleteFn.indexOf("if (layer.type == LayerType.MAIN_DB)")
-        val shpIdx = deleteFn.indexOf("ShpLayerDeleter(dataRoot).delete(dirName, featureIndex)")
-        assertTrue("主库分流必须先于 SHP 删除", branchIdx in 0 until shpIdx)
+        val shpIdx = deleteFn.indexOf("DeleteFeatureResult.Rejected")
+        assertTrue("主库分流必须先于 SHP 只读拒绝", branchIdx in 0 until shpIdx)
         assertTrue(deleteFn.contains("deleteFeatureFromMainDb(layer, selection, onResult)"))
-        assertTrue(deleteFn.contains("ShpLayerDeleter(dataRoot).delete(dirName, featureIndex)"))
+        // 阶段 3 R1（Q-FD-04/FD-D03）：旧 SHP 只读过渡窗——删除一律拒绝，不碰任何文件
+        assertTrue(deleteFn.contains("DeleteFeatureResult.Rejected("))
+        assertTrue(deleteFn.contains("EditGeometryCode.NOT_COLLECTABLE.name"))
+        assertFalse("旧 SHP 不再走字节删除", deleteFn.contains("ShpLayerDeleter"))
+        assertFalse("旧 SHP 不再失效图层缓存", deleteFn.contains("layerCacheManager()"))
         // P2-10：签名带 SelectedSpot（layerId+jonyid 来源），不靠层名反查
         val sig = vm.substringAfter("fun deleteFeatureFromShp(").substringBefore(") {")
         assertTrue(sig.contains("selection: SelectedSpot"))
