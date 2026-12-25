@@ -1849,7 +1849,7 @@ fun MapScreen(
             val target = collectTargetLayer
             if (target != null && com.example.xiaofucamera.core.MapCollectRules.isDrawableTarget(target)) {
                 if (appendBusy) {
-                    Toast.makeText(context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT).show()
+                    android.util.Log.i("XC_Append", "ui_point_tap_busy layer=${target.name}")
                     return
                 }
                 val type = com.example.xiaofucamera.core.MapCollectRules.geometryTypeOf(target) ?: FeatureType.POINT
@@ -2354,9 +2354,8 @@ fun MapScreen(
             // 空草稿/未绘制直接退出。写回入口唯一在此（CollectAppendFlowRules A-5c 钉死）。
             val finishCollect: () -> Unit = {
                 if (appendBusy) {
-                    Toast.makeText(
-                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
-                    ).show()
+                    // 12-25 拍板（在写中提示不上屏）：只记日志，不弹「正在写入」
+                    android.util.Log.i("XC_Append", "ui_finish_busy layer=${collectTargetLayer?.name}")
                 } else {
                     val target = collectTargetLayer
                     when (CollectAppendFlowRules.onDoneClick(drawMode, draftPoints.size)) {
@@ -2384,9 +2383,6 @@ fun MapScreen(
                                     "XC_Append",
                                     "ui_submit layer=${target.name} type=$type points=${submitting.size}"
                                 )
-                                Toast.makeText(
-                                    context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
-                                ).show()
                                 onAppendFeature(target, type, submitting) { result ->
                                     appendBusy = false
                                     when (result) {
@@ -2527,9 +2523,7 @@ fun MapScreen(
                                         context, CollectAppendFlowRules.HINT_ONLY_SHP, Toast.LENGTH_SHORT
                                     ).show()
                                 } else if (appendBusy) {
-                                    Toast.makeText(
-                                        context, CollectAppendFlowRules.HINT_WRITING, Toast.LENGTH_SHORT
-                                    ).show()
+                                    android.util.Log.i("XC_Append", "ui_draw_busy layer=${target.name}")
                                 } else {
                                     // 手绘钮 = 绘制开关（12-22 拍板）：进入保留草稿继续追加；
                                     // 暂停保留草稿不写回——写回入口唯一在「完成」/✕（finishCollect）

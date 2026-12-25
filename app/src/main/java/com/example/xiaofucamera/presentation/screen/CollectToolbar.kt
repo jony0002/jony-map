@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -236,6 +238,11 @@ internal val CollectMenuSelectedBar = Color(0xFF1191CB)
  * 宽 200dp、行高 45dp、最多 5 项可滚、行 = [3dp 选中指示条][16dp 几何图标][层名]；
  * 当前目标层指示条高亮。锚定在调用处 [Box] 的 BottomStart——弹层出现在锚点**上方**
  * （Popup bottom 对齐锚点 bottom），与 MapZone 弹层盖在工具条上方的行为一致。
+ *
+ * 12-25 D-A10-01 修复（decisions §2.43）：Column 之前只设 `heightIn(max = 45.dp * 5)` 而无
+ * `verticalScroll`，可采层 >5 时第 6 项起被裁且滑动无效（LYA-AL00 上 `p2a10_empty` 排第 6 不可达）。
+ * 现保留 max 高度（仍最多露 5 行）并加 `verticalScroll(rememberScrollState())` 使超出部分可滚动。
+ * 源码钉：`CollectLayerDropdownSourceTest` 锁两个 modifier 并存。
  */
 @Composable
 fun CollectLayerDropdown(
@@ -257,6 +264,7 @@ fun CollectLayerDropdown(
                 .heightIn(max = 45.dp * 5)
                 .background(CollectPanelBg.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
                 .padding(vertical = 4.dp)
+                .verticalScroll(rememberScrollState())
         ) {
             options.forEach { option ->
                 Row(

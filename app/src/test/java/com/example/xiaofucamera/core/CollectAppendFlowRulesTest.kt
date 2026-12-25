@@ -124,12 +124,11 @@ class CollectAppendFlowRulesTest {
         )
     }
 
-    // A-6 提示文案钉死（旧 HINT_UNCOMMITTED 已随拒退策略删除）
+    // A-6 提示文案钉死（旧 HINT_UNCOMMITTED 已随拒退策略删除；HINT_WRITING 已随 D-A10-02 删除）
     @Test
     fun `A-6 提示文案`() {
         assertEquals("点选顶点，点「完成」保存", CollectAppendFlowRules.HINT_START_DRAW)
         assertEquals("仅 SHP 数据层支持追加", CollectAppendFlowRules.HINT_ONLY_SHP)
-        assertEquals("正在写入，请稍候", CollectAppendFlowRules.HINT_WRITING)
         assertEquals("已追加第 7 条要素", CollectAppendFlowRules.submitHint(7))
     }
 
