@@ -56,7 +56,7 @@ object ShpDataRoot {
         val decision = resolve(
             sdkInt = Build.VERSION.SDK_INT,
             manageGranted = com.example.xiaofucamera.data.store.ManageAccessGuide.isManageGranted(context),
-            legacyAccess = Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy(),
+            legacyAccess = Build.VERSION.SDK_INT < 29 || (Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy()),
             extRoot = extRoot,
             privateFilesRoot = context.getExternalFilesDir(null),
         )

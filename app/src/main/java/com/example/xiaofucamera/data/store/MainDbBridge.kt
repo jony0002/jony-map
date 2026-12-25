@@ -62,7 +62,7 @@ object MainDbBridge {
     fun resolveLocation(context: Context): StoragePolicy.MainDbLocation = StoragePolicy.resolve(
         sdkInt = Build.VERSION.SDK_INT,
         manageGranted = ManageAccessGuide.isManageGranted(context),
-        legacyAccess = Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy(),
+        legacyAccess = Build.VERSION.SDK_INT < 29 || (Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy()),
         extRoot = Environment.getExternalStorageDirectory(),
     )
 

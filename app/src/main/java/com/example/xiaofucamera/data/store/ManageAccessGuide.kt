@@ -61,7 +61,7 @@ object ManageAccessGuide {
         if (!StoragePolicy.needsMigration(oldLocation, newManageGranted)) return null
         val newLocation = StoragePolicy.resolve(
             Build.VERSION.SDK_INT, newManageGranted,
-            legacyAccess = Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy(),
+            legacyAccess = Build.VERSION.SDK_INT < 29 || (Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy()),
             extRoot = Environment.getExternalStorageDirectory(),
         )
         val newDbFile = StoragePolicy.dbFile(newLocation, projectName)

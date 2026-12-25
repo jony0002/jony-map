@@ -74,4 +74,27 @@ class StoragePolicyTest {
         assertNull(StoragePolicy.projectDir(loc, "a\\b"))
         assertNotNull(StoragePolicy.projectDir(loc, "正常-名_1"))
     }
+
+    @Test
+    fun `T-D13b 存储兼容_API28 不得直调 isExternalStorageLegacy`() {
+        // API 28（Android 9，minSdk 24 覆盖范围）没有 Environment.isExternalStorageLegacy()（API 29 才有）。
+        // 真机/模拟器实测：未守卫直调 → NoSuchMethodError → 主库层/旧 SHP 层全部加载失败。
+        val files = listOf(
+            "core/layer/ShpDataRoot.kt",
+            "data/store/MainDbBridge.kt",
+            "data/store/ManageAccessGuide.kt",
+        )
+        for (rel in files) {
+            val text = listOf(
+                "app/src/main/java/com/example/xiaofucamera/$rel",
+                "src/main/java/com/example/xiaofucamera/$rel",
+            ).map { File(it) }.firstOrNull { it.isFile }?.readText() ?: error("找不到 $rel")
+            assertTrue(
+                "$rel 缺少 API<29 短路守卫",
+                text.contains(
+                    "Build.VERSION.SDK_INT < 29 || (Build.VERSION.SDK_INT < 30 && Environment.isExternalStorageLegacy())"
+                ),
+            )
+        }
+    }
 }
