@@ -131,6 +131,7 @@ object MainDbAttrRules {
 
 - **写**（`ProjectDb.updateFeatureAttr`）：`UPDATE feat_<lid> SET c_<fid>=?, updated_at=? WHERE jonyid=?`，用 `compileStatement` + `executeUpdateDelete() > 0`（同 `deleteFeatureByJonyId` 280-291 写法，A10 SQLite 3.22 兼容：无 PRAGMA / UPSERT / RETURNING）。
   - 绑定按 `MainDbSchema.sqlTypeOf(field.type)`：TEXT/DICT/DATE/BOOLEAN → `bindString`；INTEGER → `bindLong(canonical.toLong())`；REAL（DECIMAL）→ `bindDouble(canonical.toDouble())`；清空 → `bindNull`。
+  - ⚠️ **d025 补正（2026-12-25，模拟器 G1 未覆盖字段补证）**：上一行「REAL（DECIMAL）→ bindDouble」为纸面表述，**与实现不一致，以实现为准**——`MainDbSchema.sqlTypeOf` 只把 `INTEGER→INTEGER`、`REAL/DOUBLE/FLOAT→REAL`，**DECIMAL 落入 `else→TEXT`**，故 `feat_*` 的 DECIMAL 列类型为 TEXT、`updateFeatureAttr` 走 `bindString`（存规范十进制字符串如 `12.75`，读回 `getString` 相同）。证据：`tem/d025/emu_g1/EVIDENCE_G1_TYPES.md`（`g1_db_check.txt`：`c_13 TEXT`、值 `12.75`）；decisions §2.49。
 - **读**（顺带收口潜在缺陷）：`findFeatureByJonyId` 275 与 `queryViewport` 262 的 attrs 值改 `c.isNull(i) ? null : c.getString(i)`（SQLite `getString` 对 INTEGER/REAL 也返回十进制文本）。影响：TEXT 字段逐位不变；INTEGER/REAL 字段从「`typedValue`→Long/Double 再 `as String?` 会崩」变「正常字符串」；`buildMapLayer` 的 `?: ""` 展示不变。
 - **回读自检**：保存后 `findFeatureByJonyId(layerId, jonyid)` 必命中，且 `canonical(field, stored.attrs[fieldId]) == canonical(field, expected)`（expected = 写入规范值），不等 → `IO_ERROR "更新后回读自检失败（字段值不一致）"`（**不静默成功**）。
 - **已有测试影响**：`ProjectDbPragmaSourceTest`（新 SQL 无 PRAGMA）、`ProjectDbSqlCompatSourceTest`（无新语法）需保持全绿；无既有测试断言 `typedValue` 细节（已核：仅源码钉）。
