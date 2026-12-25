@@ -1,6 +1,6 @@
 # 阶段 3 G1 属性编辑（UPDATE）— 最小变更面与单测清单（纸面）
 
-> 状态：**已落码并验收（d021，2026-12-25；包 1.1.3(5)，quality gate 254 suites / 2399 例 / 0 失败，LYA-AL00 真机 + 模拟器 Medium_Phone_API_36 冒烟通过）**；G1-01~08 已按推荐甲批准（decisions §2.45）。以下原文为 12-25 12:52 用户拍板范围：
+> 状态：**已关账（d021 落码验收 + d022 收口，2026-12-25）**：包 1.1.3(5)，quality gate 254 suites / 2399 例 / 0 失败，LYA-AL00 真机 + 模拟器 Medium_Phone_API_36 冒烟通过；残留授权清理已执行；G1-06 改名提示真机/模拟器 UI dump 均命中（无需补）；**未覆盖字段类型（DICT 选项 Radio / DATE / INTEGER / DECIMAL / BOOLEAN / rev CAS 并发）如实记「单测覆盖、真机待抽验」，下趟连机抽验 DATE 或 DICT/INTEGER 其一**（decisions §2.45/§2.46）。以下原文为 12-25 12:52 用户拍板范围：
 > 只改现有要素属性值，不增删字段/不改几何/不做批量；校验沿用 `LayerFieldRules`（类型/字典/必填/日期 yyyy-MM-dd/
 > UTF-8 字节长度拒绝不截断）；写 `c_<field_id>`；事务内 `rev:<layerId>` CAS + audit UPDATE（记 field/jonyid，不存大 diff）
 > + 写后回读自检 + 失败回滚；主库层只读/混合/Z·M/非 4490 不可编；改 NAME 不影响 JONYID/照片键；`photo_ref` 仍不启用；
