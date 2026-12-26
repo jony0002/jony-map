@@ -1,6 +1,7 @@
 # 实施参考映射表（R2/R3 · 2D LOD · CANTOPEN · 性能/导出 · 桌面契约）
 
 > 2026-12-25 晚（d025 追加，零代码/零产品改动）。用途：**拍板前**把「能力项 → 参考项目/文件/类/行号 → 沿用/适配/不可用 → 理由」与全部待拍 Q 项逐条定清。原则：**未拍不改码；具体实施一律参照已有项目，不从 0 设计**。
+> **2026-12-26 d026 更新**：Q-R2-01~06 / Q-LOD-01~10 / Q-C-01~05 / Q-PERF-01~08 / W-01~03 共 32 项**均已拍板**（结果见 `decisions.md §2.50`）；本表保留为拍板依据，内容不再改。
 > 参考源本机实读：①`D:/work/林地通/recovered_src/jadx_out/sources/`（jadx 反编译 Java）；②`D:/work/ttcj/ttcj-ReArk-Analysis-complete/Source code/lkmap/`（反编译 Java）；③`D:/work/勘测助手/analysis/engine/terra_engine_api_map.md` + `D:/work/tem/d80/勘测助手_策略与引擎_对照分析.md`（mapcore/terra 仅 APK 符号取证，**无源码树**）；④`docs/主库建库参考映射表.md §1`（TongshanForest 桌面端证据存档，本机无桌面端源码树）；⑤本仓 `app/src/main/java/com/example/xiaofucamera/`（本轮行号实读）；⑥d025 实测证据 `D:/work/tem/d025/emu_perf/`、`emu_g1/`、`emu_api29/`、`emu_api33/`、`emu_api36/`。
 > 对应纸面：`阶段3_R2R3退役纸面方案.md`、`2D_LOD_渲染分级_纸面方案.md`、`API36_CANTOPEN_前置调研.md`、`性能前置_100万可行性分项数据.md`、`主库导出契约.md`。
 

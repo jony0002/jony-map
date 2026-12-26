@@ -620,3 +620,25 @@
 - **⑥ 文档治理/契约复核（`d025/paper/文档治理与桌面契约复核.md`）**：`文档索引` 漏登 6 份（5 份 d025 新增 + `主库导出契约.md`）→ 已补；`目录注册表` 补 d025 行 + §0 第 5 条路径注（d024 起证据根 `D:/work/tem/dNN`）；`decisions` 补本节；`主库导出契约` v1 逐项核对**实质一致**（目录结构/单文件无侧车 `journal_mode=delete`/`user_version=1`/9 固定表+`feat_<lid>`/`ux_<lid>_jonyid`/`VACUUM INTO`+`integrity ok`/KML `<Data name="图层">`+`jonyid`/空层跳过）→ 3 处待拍不擅改：W-01「固定表（9）」表述易误读、W-02 空层跳过/全空报错未写、W-03 导出规模上限与大层 OOM 未写（与 Q-PERF-01/02 合并拍板）。
 - **未碰**：产品源码零改动（`git diff` 仅 docs）；R2/R3 未开码；真机 9 项未执行；旧仓 0.8.16/RTK/ARCore/旧探针/旧包 0.8.24 未动。
 - **收尾**：模拟器测试产物清理（`/sdcard/JonyMap/{perf,export,archive,data}`、`/sdcard/Download/tem`、`/data/local/tmp/*.sql` 等）、卸载 `com.jony.map`、`emu kill`、`adb devices` 无在线设备；报告 `d025/REPORT.md`；docs commit（d025 回填）push 并核对 LOCAL=REMOTE `0 0`。
+
+### 2.50 2026-12-26（d026）**32 项 + 3 项拍板落档 + 批次 1 落码（Q-PERF-02 导出上限/显式拒绝 + Q-PERF-05 keyset 分页）+ 契约 W/G1 修正**
+
+- **拍板（用户 12-26 13:29）**：
+  - **Q-R2**：01 甲 / 02 甲 / 03 甲（未授权则乙、不选丙）/ 04 甲 / 05 甲 / 06 甲（R2=1.2.x(7)/R3=1.3.0(8)；**R1 真机 9 项全过前不开 R2 代码**）。
+  - **Q-LOD**：01 甲分步（先只替换主库层查询）/ 02 甲（keyset，页大小实测定）/ 03 先丙（分页+预算抽样）后甲（3 档）/ 04 甲 / 05 甲+乙 / 06 甲 / 07 乙（写死门控指标）/ 08 甲（上限 8~16 层×档）/ 09 甲 / 10 同意建议值（真机实测校准）+ 硬门槛「点选/编辑/导出逐位不变」。
+  - **Q-C**：01 甲 / 02 甲 / 03 甲 / 04 甲 / 05 甲（Phase 2 前置小批次）。
+  - **Q-PERF**：01 甲（流式化另开批次；`readAll` 50 万静默截断**立即改显式拒绝**）/ 02 甲（流式化前 **SHP 单层 20 万 / KML 合计 10 万**，超限拒绝明示，流式化后按实测上调）/ 03 甲 / 04 甲 / 05 甲（keyset）/ 06 乙（只观察不改码）/ 07 乙（维持现状）/ 08 做（连机顺带）。
+  - **W**：W-01 甲 / W-02 甲 / W-03 甲+丙同批（先写已知限制，流式化后更新；schema/WKB/`c_<field_id>`/`field_def`/JONYID/表名冻结不动）。
+  - **追加三项**：① `dict` 表 `dict_id` 单列主键挡多选项：待改 PK 为 `(dict_id,code)` 或 `id + UNIQUE(dict_id,code)`，需 `SCHEMA_VERSION` 升级/迁移 + 补多选项真机/模拟器验证；**未修前如实记「多选 DICT 仅 Fake 单测、真实库不支持」**。② DECIMAL 落 TEXT 以现实现为准，修正 G1 纸面，不改 schema。③ **R1 真机 9 项仍唯一阻塞**：手机回连优先 T1~T9，顺带 Q-PERF-08 复测与 G1 抽验；R1 未关不开 R2 代码；旧探针/旧包 0.8.24/旧仓 0.8.16 不碰。
+  - **边界**：未拍前不改码；改码按批次质量门 + LOCAL=REMOTE；模拟器用完关闭无残留。
+- **批次 1 落码（commit `13dac70`；Q-PERF-02 拒绝 + Q-PERF-05 keyset；未出正式包，版本仍 1.2.0/6）**：
+  - `MainDbApi` + `ProjectDb`：新增 `queryViewportAfterFid`（keyset：`WHERE … AND feat_<id>.fid > ? ORDER BY feat_<id>.fid LIMIT n`；与 `queryViewport` 共用 `queryViewportRows`，rtree/bbox 同 `viewportWhere`，参数 bbox×4 + afterFid；原 `queryViewport` 语义不变）。
+  - `MainDbExporter`：`readAll` 改 keyset 分页 + 超 `maxReadRows`（默认 `MAX_EXPORT_ROWS=500_000`）**抛 `IllegalStateException` 显式拒绝**（原 `offset >` 后 `break` 静默截断废止）；新增 `MAX_EXPORT_SHP_ROWS=200_000` / `MAX_EXPORT_KML_ROWS=100_000` / `READ_PAGE_SIZE=5000` / `exportLimitError(format, layerCounts)`；构造参数 `readPageSize`/`maxReadRows` 默认值兼容既有调用。
+  - `MainDbBridge.exportLayers`：SHP 写任何文件前用 `db.countFeatures` + `exportLimitError(SHP)` 前置拒（不产半套）；KML 所选合计 + `exportLimitError(KML)` 前置拒；拒绝 `Log.w(TAG,"主库导出拒绝 format=…")` 并抛原文案（UI Toast「导出失败：…」）；db 不限。
+  - 已知边界：KML 上限 10 万 = 仅 `>100000` 拒绝；d025 模拟器 192MB 堆实测 100,000 行即 OOM（等号仍可能 OOM）→ 代码注释与契约 §6 已标注，待 Q-PERF-01 流式化。
+  - 质量门：全量单测 **2447 tests / 0 failures / 0 errors / 2 skipped**（260 XML；基线 2444 +3 用例：keyset 跨页、`readAll` 超限拒、上限边界/文案）`tem/d026/evidence/test_full_batch1.log`；`assembleRelease` OK；验收签名 APK `JonyMap-1.2.0-batch1.apk`（sha256 `47ece9b4826bae6837cc945b29dac45623900e8b1a8ce6d273bd495d0d965381`，**非正式出包**）。
+  - 模拟器验收（API33 `api33_verify`；夹具 `biglayer_200001.db` md5 `39dc958d…ce12`：layer 9 `biglayer` POINT 200,001 行 + 8 层，共 9 层；evidence `tem/d026/evidence/EVIDENCE_BATCH1.md`、`batch1_simulator*.logcat.txt`、`emu_batch1/b01~b04`）：① 启动 `主库层加载：9 层（视口上限 5000）`、无 RTREE→bbox 降级；② SHP 全选→拒（`主库导出拒绝 format=shp：图层「biglayer」要素数 200001 超过 SHP 单层导出上限 200000（流式导出前限制），已拒绝导出…`），`数据/` 空、无半套；③ KML 全选→拒（合计 200007 > 100000），`数据/` 空；④ 仅选 `p2a10_fb`(2)+`p2a10_mixed`(1) SHP→成功（10 文件；`主库导出完成 format=shp`，真实 SQLite 上 `fid > ?` keyset 执行通过）。**覆盖边界**：模拟器仅验 keyset 单页（所选 <5000 行）；多页翻页由 JVM 单测（12 行/页 5 → 3 次 keyset、0 次 OFFSET）覆盖；`readAll` 超限拒由 JVM 单测（`maxReadRows=10`）覆盖；db 格式未复测（d025 1M 29.1s 成功）。
+  - 收尾：清 `/sdcard/JonyMap`、`/sdcard/Download/tem`、`/sdcard/Download/JonyMap`、`/data/local/tmp/big.db`；`pm uninstall com.jony.map`=Success；`emu kill`；`adb devices` 空、emulator/qemu 进程 0。
+- **文档（d026 同步，零额外代码）**：`主库导出契约.md` 落 W-01（固定表 9 张 + 每层 `feat_<layer_id>` 表述）/ W-02（空层跳过、全空报错）/ W-03（§6 导出规模上限与已知限制：20 万/10 万、50 万显式拒、模拟器实测与真机复测）+ §2.1 A10 `VACUUM INTO` 回退附注；`阶段3_G1_属性编辑UPDATE_最小变更面与单测清单.md`：DECIMAL 绑定改为 TEXT/`bindString`（原 REAL/`bindDouble` 修正，不改 schema）+ dict 多选项限制记录；四份纸面状态改「拍板已定」并标注各 Q 结果；映射表注明 32 项已拍；索引/注册表补 d026。
+- **下一步队列（未落码）**：批次 2 = Q-PERF-01 导出流式化（SHP 按页 `FileOutputStream`、KML `XmlSerializer/Writer`；单测钉字节一致 + 1M 不 OOM）；批次 3 = Q-PERF-03/04（VFD 批量化 / 迁移降主线程负载）；Q-LOD 分步（先丙：视口分页+预算抽样）；Q-C 私有兜底根小批次；dict schema 升级另批；Q-R2/R3 等 R1 真机 9 项全过并关账后才开。R1 真机 9 项仍待 LYA-AL00 连机（`docs/R1真机9项执行卡.md` T1~T9 + Q-PERF-08 复测 + G1 抽验）。
+- **边界遵守**：旧仓 0.8.16 / RTK / ARCore / 旧探针 / 旧包 0.8.24 未碰；R2/R3、LOD、CANTOPEN 未落码；改码批次均走质量门 + LOCAL=REMOTE。

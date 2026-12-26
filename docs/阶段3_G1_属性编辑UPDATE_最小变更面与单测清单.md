@@ -125,13 +125,14 @@ object MainDbAttrRules {
 - **UTF-8 字节长度拒绝不截断**（`validateValue` TEXT/DICT 原文「超过 N 字节（当前 M 字节），不自动截断」）；
 - **日期严格 `yyyy-MM-dd`**（`isValidIsoDate`，拒 2026-02-30 / 2026-2-3 / 2026/01/01）；
 - **DICT**：选项 = `dict` 表里 `dict_id = field_def.dict_id` 的行（按 `ord` 排序）取 **label**（待拍 G1-02）；`dict_id` 空或无条目 → 该字段不可编（不瞎放行）；
+- ⚠️ **dict 多选项（d026 拍板：待改 schema；未修前如实记）**：schema v1 `dict` 表 `dict_id INTEGER PRIMARY KEY` 是**单列主键**（`UNIQUE(dict_id, code)` 冗余）→ 同一 `dict_id` 只能存 1 行、**一个字典仅单选项**；**真实库多选项 DICT 不支持**（`listDict(dictId)` 只返回 1 条），当前**多选项仅 FakeMainDb 单测覆盖**（真机/模拟器只验了单选项）。待改 PK 为 `(dict_id, code)` 或 `id + UNIQUE(dict_id, code)`（需 `SCHEMA_VERSION` 升级/迁移 + 补多选项真机/模拟器验证）；d026 批次未改；
 - 校验错误码统一 `EditGeometryCode.FIELD_INVALID`，文案 = `LayerFieldRules` 原文透传给 UI（不二次包装）。
 
 ### 2.3 类型绑定与回读（G1-D03）
 
 - **写**（`ProjectDb.updateFeatureAttr`）：`UPDATE feat_<lid> SET c_<fid>=?, updated_at=? WHERE jonyid=?`，用 `compileStatement` + `executeUpdateDelete() > 0`（同 `deleteFeatureByJonyId` 280-291 写法，A10 SQLite 3.22 兼容：无 PRAGMA / UPSERT / RETURNING）。
-  - 绑定按 `MainDbSchema.sqlTypeOf(field.type)`：TEXT/DICT/DATE/BOOLEAN → `bindString`；INTEGER → `bindLong(canonical.toLong())`；REAL（DECIMAL）→ `bindDouble(canonical.toDouble())`；清空 → `bindNull`。
-  - ⚠️ **d025 补正（2026-12-25，模拟器 G1 未覆盖字段补证）**：上一行「REAL（DECIMAL）→ bindDouble」为纸面表述，**与实现不一致，以实现为准**——`MainDbSchema.sqlTypeOf` 只把 `INTEGER→INTEGER`、`REAL/DOUBLE/FLOAT→REAL`，**DECIMAL 落入 `else→TEXT`**，故 `feat_*` 的 DECIMAL 列类型为 TEXT、`updateFeatureAttr` 走 `bindString`（存规范十进制字符串如 `12.75`，读回 `getString` 相同）。证据：`tem/d025/emu_g1/EVIDENCE_G1_TYPES.md`（`g1_db_check.txt`：`c_13 TEXT`、值 `12.75`）；decisions §2.49。
+  - 绑定按 `MainDbSchema.sqlTypeOf(field.type)`：TEXT/DICT/DATE/BOOLEAN → `bindString`；INTEGER → `bindLong(canonical.toLong())`；**DECIMAL → 列类型 TEXT（`sqlTypeOf` 仅把 `INTEGER→INTEGER`、`REAL/DOUBLE/FLOAT→REAL`，DECIMAL 落入 `else→TEXT`）→ `bindString(canonical)`**（存规范十进制字符串如 `12.75`）；清空 → `bindNull`。
+  - ✅ **d026 修正（2026-12-26 拍板：以现实现为准、不改 schema）**：原纸面「REAL（DECIMAL）→ bindDouble」有误（d025 模拟器 G1 未覆盖字段补证发现，原记录见 decisions §2.49）——`feat_*` 的 DECIMAL 列实际为 TEXT、`updateFeatureAttr` 走 `bindString`，读回 `getString` 相同。证据：`tem/d025/emu_g1/EVIDENCE_G1_TYPES.md`（`g1_db_check.txt`：`c_13 TEXT`、值 `12.75`）。DECIMAL 列改 REAL 需 schema 升级，本轮不做。
 - **读**（顺带收口潜在缺陷）：`findFeatureByJonyId` 275 与 `queryViewport` 262 的 attrs 值改 `c.isNull(i) ? null : c.getString(i)`（SQLite `getString` 对 INTEGER/REAL 也返回十进制文本）。影响：TEXT 字段逐位不变；INTEGER/REAL 字段从「`typedValue`→Long/Double 再 `as String?` 会崩」变「正常字符串」；`buildMapLayer` 的 `?: ""` 展示不变。
 - **回读自检**：保存后 `findFeatureByJonyId(layerId, jonyid)` 必命中，且 `canonical(field, stored.attrs[fieldId]) == canonical(field, expected)`（expected = 写入规范值），不等 → `IO_ERROR "更新后回读自检失败（字段值不一致）"`（**不静默成功**）。
 - **已有测试影响**：`ProjectDbPragmaSourceTest`（新 SQL 无 PRAGMA）、`ProjectDbSqlCompatSourceTest`（无新语法）需保持全绿；无既有测试断言 `typedValue` 细节（已核：仅源码钉）。

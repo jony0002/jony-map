@@ -1,6 +1,6 @@
 # API36 CANTOPEN 前置调研：无 MANAGE 时 Download 直读 .db 被拒（根因 + 候选方案，挂 Phase 2 前置）
 
-> 状态：**纸面前置调研（零代码；2026-12-25 d025；decisions §2.34/§2.37 挂账项）**。仅调研与模拟器复现，不改存储路径/不改码；拍板后另开批次（建议排 Phase 2 前，不阻塞 R1 真机补验/R2/R3 纸面）。
+> 状态：**拍板已定（2026-12-26 d026；decisions §2.50；未落码）**：采纳**方案甲**（无 MANAGE 时私有兜底根 `getExternalFilesDir(null)/db` + 授权后既有三段式迁移回 `/sdcard/JonyMap/data` + 无 MANAGE 桌面直读改导出副本/分享）；Q-C-01 甲 / 02 甲 / 03 甲 / 04 甲 / 05 甲（**Phase 2 前置小批次**）。本调研不改存储路径/不改码；拍板后另开批次（不阻塞 R1 真机补验/R2/R3 纸面）。
 > 复现环境：`api33_verify`（Android 13 / API 33 / SQLite 3.32.2）与 `Medium_Phone_API_36`（Android 16 / API 36）；对照 `api29_verify`（Android 10 / API 29 legacy 公共根）。APK `JonyMap-1.2.0.apk`（versionCode 6 / 1.2.0）。证据在 `D:/work/tem/d025/emu_api33/nomanage/`、`emu_api36/nomanage/`。
 
 ## 1. 结论摘要
@@ -75,6 +75,8 @@
 7. **回滚**：单批 revert；私有根内旧库在回滚到旧版后不被识别（旧版只认 Download）→ 回滚前先导出/授权迁移到公共根；数据无损坏。
 
 ## 6. 待拍项（Q-C-01~05）
+
+> **d026 已拍（2026-12-26；decisions §2.50）**：方案甲；01 甲 / 02 甲 / 03 甲 / 04 甲 / 05 甲（Phase 2 前置小批次，未落码）。
 
 | 编号 | 问题 | 选项 | 影响/建议 |
 |---|---|---|---|
