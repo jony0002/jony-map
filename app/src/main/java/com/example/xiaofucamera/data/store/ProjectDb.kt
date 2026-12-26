@@ -243,6 +243,32 @@ class ProjectDb private constructor(
         maxLat: Double,
         limit: Int,
         offset: Int,
+    ): List<FeatureRow> = queryViewportRows(layerId, minLon, minLat, maxLon, maxLat, limit, offset, null)
+
+    /**
+     * keyset 分页（Q-PERF-05 甲）：`fid > afterFid ORDER BY fid LIMIT n`（rowid 范围扫描，
+     * 无 OFFSET 深翻页成本；1M 实测 0.006s vs OFFSET 尾部 0.198s）。
+     * 过滤条件与 rtree/bbox 降级形态同 [queryViewport]。
+     */
+    override fun queryViewportAfterFid(
+        layerId: Long,
+        minLon: Double,
+        minLat: Double,
+        maxLon: Double,
+        maxLat: Double,
+        limit: Int,
+        afterFid: Long,
+    ): List<FeatureRow> = queryViewportRows(layerId, minLon, minLat, maxLon, maxLat, limit, 0, afterFid)
+
+    private fun queryViewportRows(
+        layerId: Long,
+        minLon: Double,
+        minLat: Double,
+        maxLon: Double,
+        maxLat: Double,
+        limit: Int,
+        offset: Int,
+        afterFid: Long?,
     ): List<FeatureRow> {
         val table = "feat_$layerId"
         val defs = listFieldDefs(layerId)
@@ -251,12 +277,24 @@ class ProjectDb private constructor(
         val useRtree = runCatching {
             db.rawQuery("SELECT 1 FROM sqlite_master WHERE name='rtree_$layerId'", null).use { c -> c.moveToFirst() }
         }.getOrDefault(false)
-        val where = MainDbSchema.viewportWhere(useRtree, table, tableHasBbox(table))
-        val args = if (MainDbSchema.viewportWhereHasArgs(where)) {
+        val baseWhere = MainDbSchema.viewportWhere(useRtree, table, tableHasBbox(table))
+        val baseArgs = if (MainDbSchema.viewportWhereHasArgs(baseWhere)) {
             // 同序：maxLon, minLon, maxLat, minLat（rtree/bbox 两形态一致，T-D05）
             arrayOf(maxLon.toString(), minLon.toString(), maxLat.toString(), minLat.toString())
         } else emptyArray()
-        val sql = "SELECT $colList FROM $table $where ORDER BY $table.fid LIMIT $limit OFFSET $offset"
+        val where: String
+        val args: Array<String>
+        val tail: String
+        if (afterFid != null) {
+            where = "$baseWhere AND $table.fid > ?"
+            args = baseArgs + afterFid.toString()
+            tail = "ORDER BY $table.fid LIMIT $limit"
+        } else {
+            where = baseWhere
+            args = baseArgs
+            tail = "ORDER BY $table.fid LIMIT $limit OFFSET $offset"
+        }
+        val sql = "SELECT $colList FROM $table $where $tail"
         return db.rawQuery(sql, args).use { c ->
             val out = ArrayList<FeatureRow>()
             while (c.moveToNext()) {

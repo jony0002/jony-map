@@ -22,7 +22,16 @@ import java.io.File
  */
 class MainDbExporter(
     private val db: MainDbApi,
+    /** keyset 分页页大小（默认 [READ_PAGE_SIZE]；单测可注入小页验证翻页）。 */
+    private val readPageSize: Int = READ_PAGE_SIZE,
+    /** 单次全量读取保护上限（默认 [MAX_EXPORT_ROWS]；超限显式抛错，不静默截断）。 */
+    private val maxReadRows: Int = MAX_EXPORT_ROWS,
 ) {
+
+    init {
+        require(readPageSize > 0) { "readPageSize 必须 > 0" }
+        require(maxReadRows > 0) { "maxReadRows 必须 > 0" }
+    }
 
     /** 导出要素行（geom 已解码）。 */
     data class ExportFeature(
@@ -33,16 +42,31 @@ class MainDbExporter(
         val attrs: Map<String, String?>,
     )
 
-    /** 全量导出源（视口导出=先 queryViewport 再组行，同构）。 */
+    /**
+     * 全量读取（导出源）：按 `fid` **keyset 分页**（`fid > lastFid ORDER BY fid LIMIT n`，
+     * Q-PERF-05 甲；1M 尾页 0.006s vs OFFSET 0.198s）。
+     *
+     * ⚠️ Q-PERF-02：原实现 `offset > MAX_EXPORT_ROWS` 只是 `break`——先装载 ~50.5 万对象
+     * 再**静默截断**；现改为**超限显式拒绝**（`IllegalStateException`），不再少导无提示。
+     * 导出前置上限（SHP 单层 20 万 / KML 合计 10 万）由 [exportLimitError] 先拒。
+     *
+     * @throws IllegalStateException 读取行数超过 [maxReadRows]
+     */
     fun readAll(layerId: Long): List<ExportFeature> {
         val defs = db.listFieldDefs(layerId).associateBy { it.fieldId }
         val out = ArrayList<ExportFeature>()
-        val limit = 5000
-        var offset = 0
+        var afterFid = 0L
+        var readRows = 0L
         while (true) {
-            // 全量导出走 bbox 全域查询分页（limit/offset 语义由真实现保证）
-            val rows = db.queryViewport(layerId, -1e9, -1e9, 1e9, 1e9, limit, offset)
+            // 全量导出走 bbox 全域查询 keyset 分页（limit/afterFid 语义由真实现保证）
+            val rows = db.queryViewportAfterFid(layerId, -1e9, -1e9, 1e9, 1e9, readPageSize, afterFid)
             if (rows.isEmpty()) break
+            readRows += rows.size
+            if (readRows > maxReadRows) {
+                throw IllegalStateException(
+                    "主库图层要素数超过单次读取上限 $maxReadRows，已拒绝读取（不静默截断）；请改用 db 格式或分图层导出"
+                )
+            }
             for (row in rows) {
                 val decoded = WkbCodec.decode(row.geom) ?: continue
                 out += ExportFeature(
@@ -52,9 +76,8 @@ class MainDbExporter(
                     attrs = row.attrs.mapKeys { defs[it.key]?.name ?: "c_${it.key}" },
                 )
             }
-            offset += rows.size
-            if (rows.size < limit) break
-            if (offset > MAX_EXPORT_ROWS) break // 上限保护（50 万）
+            afterFid = rows.last().fid
+            if (rows.size < readPageSize) break
         }
         return out
     }
@@ -378,6 +401,41 @@ class MainDbExporter(
     }
 
     companion object {
+        /** 全量读取保护上限：超过**显式拒绝**（原为 `offset >` 后 `break` 静默截断）。 */
         const val MAX_EXPORT_ROWS = 500_000
+
+        /** 流式化前 SHP 单层导出上限（Q-PERF-02 拍板 20 万；100k 4.7s 成功 / 300k OOM）。 */
+        const val MAX_EXPORT_SHP_ROWS = 200_000
+
+        /**
+         * 流式化前 KML 导出上限（所选图层合计；Q-PERF-02 拍板 10 万）。
+         * ⚠️ 模拟器 192MB 堆实测 100,000 行即 OOM（`appendKmlPlacemarks:139`）；
+         * 本上限只挡 `> 100,000`，等号仍可能 OOM——流式化（Q-PERF-01）后按实测上调。
+         */
+        const val MAX_EXPORT_KML_ROWS = 100_000
+
+        /** keyset 分页页大小（与既有分页同量级）。 */
+        const val READ_PAGE_SIZE = 5000
+
+        /**
+         * 导出规模前置校验（Q-PERF-02，流式化前）：
+         * - SHP：**单层**要素数 > [MAX_EXPORT_SHP_ROWS] → 拒绝；
+         * - KML：所选图层要素**合计** > [MAX_EXPORT_KML_ROWS] → 拒绝；
+         * - db：不限（整库副本 `VACUUM INTO` 流式写盘；模拟器 1M 实测 29.1s 成功）。
+         *
+         * @return 可直接展示给现场的拒绝文案；`null` = 放行。
+         */
+        fun exportLimitError(format: String, layerCounts: List<Pair<String, Int>>): String? = when (format) {
+            MainDbBridge.ExportFormat.SHP -> layerCounts.firstOrNull { it.second > MAX_EXPORT_SHP_ROWS }?.let { (name, n) ->
+                "图层「$name」要素数 $n 超过 SHP 单层导出上限 $MAX_EXPORT_SHP_ROWS（流式导出前限制），已拒绝导出；请改用 db 格式或拆分图层"
+            }
+            MainDbBridge.ExportFormat.KML -> {
+                val total = layerCounts.sumOf { it.second.toLong() }
+                if (total > MAX_EXPORT_KML_ROWS) {
+                    "所选图层要素合计 $total 超过 KML 导出上限 $MAX_EXPORT_KML_ROWS（流式导出前限制），已拒绝导出；请改用 SHP/db 格式或减少导出图层"
+                } else null
+            }
+            else -> null
+        }
     }
 }

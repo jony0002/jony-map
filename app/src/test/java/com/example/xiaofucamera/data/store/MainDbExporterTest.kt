@@ -6,6 +6,7 @@ import com.example.xiaofucamera.domain.model.FeatureType
 import com.example.xiaofucamera.domain.model.GeoCoordinate
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -198,5 +199,71 @@ class MainDbExporterTest {
             .photoAttachmentPairs(root, "zm4490").isEmpty())
         assertTrue(com.example.xiaofucamera.data.store.MainDbBridge
             .photoAttachmentPairs(root, "不存在").isEmpty())
+    }
+
+    // ---- Q-PERF-02 / Q-PERF-05（流式化前：上限前置拒绝 + keyset 分页；d026 批次 1）----
+
+    private fun seedPoints(db: FakeMainDb, n: Int): Long {
+        val layerId = db.registerLayer("L", "POINT", null, "import", emptyList(), "t")
+        val rows = (1..n).map { i ->
+            FeatureInsert(
+                jonyid = i.toLong(),
+                geom = WkbCodec.encode(FeatureType.POINT, listOf(GeoCoordinate(30.0 + i * 0.001, 114.0)))!!,
+                attrs = emptyMap(),
+                bbox = doubleArrayOf(114.0, 114.0, 30.0, 32.0),
+                createdAt = "t", updatedAt = "t",
+            )
+        }
+        rows.chunked(5).forEach { db.insertFeatureBatch(layerId, it, emptyList(), bboxFallback = false) }
+        return layerId
+    }
+
+    @Test
+    fun `Q-PERF-05 readAll 走 keyset 分页_跨页无重无漏_按 fid 升序`() {
+        val db = FakeMainDb()
+        val layerId = seedPoints(db, 12)
+        val exporter = MainDbExporter(db, readPageSize = 5)
+        val all = exporter.readAll(layerId)
+        assertEquals((1L..12L).toList(), all.map { it.jonyid })
+        // 12 行 / 页 5 → 5,5,2 共 3 次（若页恰满会多一次空页调用，此处 12%5!=0，恰 3 次）
+        assertEquals(3, db.queryViewportAfterFidCalls)
+        assertEquals("不得回退 OFFSET 分页", 0, db.queryViewportCalls)
+    }
+
+    @Test
+    fun `Q-PERF-02 readAll 超读取上限显式拒绝_不再静默截断`() {
+        val db = FakeMainDb()
+        val layerId = seedPoints(db, 12)
+        val exporter = MainDbExporter(db, readPageSize = 5, maxReadRows = 10)
+        val e = try {
+            exporter.readAll(layerId); null
+        } catch (x: IllegalStateException) {
+            x
+        }
+        assertTrue("超限应抛 IllegalStateException", e != null)
+        assertTrue(e!!.message!!.contains("不静默截断"))
+        assertTrue(e.message!!.contains("10"))
+    }
+
+    @Test
+    fun `Q-PERF-02 导出上限_边界与拒绝文案（SHP单层20万_KML合计10万_db不限）`() {
+        // 常量按拍板钉死（改上限须同时改契约与测试）
+        assertEquals(500_000, MainDbExporter.MAX_EXPORT_ROWS)
+        assertEquals(200_000, MainDbExporter.MAX_EXPORT_SHP_ROWS)
+        assertEquals(100_000, MainDbExporter.MAX_EXPORT_KML_ROWS)
+        // SHP：单层 20 万放行（含等号），另一小层/另一层 200001 拒绝
+        assertNull(MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.SHP, listOf("A" to 200_000)))
+        assertNull(MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.SHP, listOf("A" to 199_999, "B" to 1)))
+        val shp = MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.SHP, listOf("A" to 10, "B" to 200_001))
+        assertTrue(shp!!.contains("图层「B」"))
+        assertTrue(shp.contains("200001"))
+        assertTrue(shp.contains("已拒绝导出"))
+        // KML：所选图层合计 10 万放行（空层 0 计入无影响），合计 100001 拒绝
+        assertNull(MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.KML, listOf("A" to 60_000, "B" to 40_000, "空" to 0)))
+        val kml = MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.KML, listOf("A" to 60_000, "B" to 40_001))
+        assertTrue(kml!!.contains("100001"))
+        assertTrue(kml.contains("已拒绝导出"))
+        // db：整库副本不限（1M 实测成功）
+        assertNull(MainDbExporter.exportLimitError(MainDbBridge.ExportFormat.DB, listOf("A" to 1_000_000)))
     }
 }

@@ -304,6 +304,12 @@ object MainDbBridge {
                 }
                 ExportFormat.SHP -> {
                     val exporter = MainDbExporter(db)
+                    // Q-PERF-02：流式化前前置校验（单层 > 20 万拒绝）——在写任何文件前拒绝，避免半套产物
+                    val counts = chosen.map { it.name to db.countFeatures(it.layerId) }
+                    MainDbExporter.exportLimitError(ExportFormat.SHP, counts)?.let {
+                        Log.w(TAG, "主库导出拒绝 format=shp：$it")
+                        throw IllegalStateException(it)
+                    }
                     val out = ArrayList<File>()
                     for (layer in chosen) {
                         val features = exporter.readAll(layer.layerId)
@@ -318,6 +324,12 @@ object MainDbBridge {
                 }
                 ExportFormat.KML -> {
                     val exporter = MainDbExporter(db)
+                    // Q-PERF-02：流式化前前置校验（所选图层合计 > 10 万拒绝）
+                    val counts = chosen.map { it.name to db.countFeatures(it.layerId) }
+                    MainDbExporter.exportLimitError(ExportFormat.KML, counts)?.let {
+                        Log.w(TAG, "主库导出拒绝 format=kml：$it")
+                        throw IllegalStateException(it)
+                    }
                     val groups = chosen.map { layer ->
                         layer.name to exporter.readAll(layer.layerId)
                     }.filter { it.second.isNotEmpty() }

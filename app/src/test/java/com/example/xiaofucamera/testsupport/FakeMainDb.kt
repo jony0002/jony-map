@@ -42,6 +42,9 @@ class FakeMainDb(
     /** G1 注入：updateFeatureAttr 返回 true 但不落 attrs（模拟回读自检失败，T-G1-26）。 */
     var updateSkipsPersist = false
     var lastUpdateUpdatedAt: String? = null
+    /** Q-PERF-05：分页调用计数（单测钉 readAll 走 keyset 不再走 OFFSET）。 */
+    var queryViewportCalls = 0
+    var queryViewportAfterFidCalls = 0
 
     /** G1：注册字典条目（测试夹具用）。 */
     fun registerDict(dictId: Long, entries: List<DictEntryRow>) {
@@ -172,8 +175,24 @@ class FakeMainDb(
         offset: Int,
     ): List<FeatureRow> {
         val all = features[layerId] ?: return emptyList()
+        queryViewportCalls++
         // 假实现按 jonyid 顺序分页（bbox 过滤不模拟——编排测只关心分页/数量）
         return all.drop(offset).take(limit)
+    }
+
+    override fun queryViewportAfterFid(
+        layerId: Long,
+        minLon: Double,
+        minLat: Double,
+        maxLon: Double,
+        maxLat: Double,
+        limit: Int,
+        afterFid: Long,
+    ): List<FeatureRow> {
+        val all = features[layerId] ?: return emptyList()
+        queryViewportAfterFidCalls++
+        // 与真实现同语义：fid 升序 keyset（bbox 过滤不模拟）
+        return all.filter { it.fid > afterFid }.sortedBy { it.fid }.take(limit)
     }
 
     override fun readSeq(layerId: Long): SeqRow? = seqs[layerId]

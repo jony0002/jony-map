@@ -83,6 +83,21 @@ interface MainDbApi : Closeable {
         offset: Int = 0,
     ): List<FeatureRow>
 
+    /**
+     * 视口/范围查询的 **keyset 分页**（Q-PERF-05 甲）：只返回 `fid > afterFid` 的行，
+     * 按 `fid` 升序取 [limit] 条；首屏/全量首调传 `afterFid = 0`，下一页传上一页最后一行 `fid`。
+     * 语义与 [queryViewport] 过滤一致（rtree/bbox 同断言），无 OFFSET 深翻页成本。
+     */
+    fun queryViewportAfterFid(
+        layerId: Long,
+        minLon: Double,
+        minLat: Double,
+        maxLon: Double,
+        maxLat: Double,
+        limit: Int,
+        afterFid: Long,
+    ): List<FeatureRow>
+
     // ---- seq（拍板 T-D03：每层独立序列，持久化、删除不复用）----
     fun readSeq(layerId: Long): SeqRow?
     fun writeSeq(layerId: Long, nextId: Long, maxUsedId: Long)
